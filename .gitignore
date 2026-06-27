@@ -1,0 +1,43 @@
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+credentials.json
+db_config.json
+email_config.json
+bot eposta.txt
+send_mail.php
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Node / Next.js
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+*.tsbuildinfo
+
+# Generated artifacts and local runtime data
+build/
+dist/
+logs/
+tmp/
+*.log
+*.dump
+*.zip
+*.xlsx
+*.xls
+*.csv
+
+# Local IDE and assistant state
+.claude/
+.vscode/
+.idea/
+
+# OS files
+Thumbs.db
+.DS_Store
