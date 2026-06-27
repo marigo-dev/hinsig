@@ -40,14 +40,33 @@ assistant.
 
 ## Local Development
 
+### Prerequisites
+
+- Python 3.11 or newer
+- Node.js 20 or newer
+- PostgreSQL
+- Ollama with the configured local model
+
+Create the PostgreSQL database and update `backend/.env` with the correct
+connection values before starting the API. Prepare the default AI model with:
+
+```powershell
+ollama pull qwen3:4b
+```
+
 ### Backend
 
 ```powershell
 cd backend
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
 Copy-Item .env.example .env
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 .\run.bat
 ```
+
+`run.bat` automatically uses `backend/.venv` when it exists. Otherwise, it
+falls back to the system `python` or Windows `py` launcher.
 
 The API and OpenAPI documentation are available at:
 
@@ -61,7 +80,7 @@ http://127.0.0.1:8001/docs
 ```powershell
 cd frontend
 Copy-Item .env.example .env.local
-npm install
+npm ci
 npm run dev
 ```
 
