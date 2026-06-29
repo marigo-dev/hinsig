@@ -715,6 +715,224 @@ select {
   border-top: 1px solid var(--line);
 }
 
+.ai-insights-tabs {
+  display: grid;
+  gap: 18px;
+}
+
+.ai-subnav {
+  display: inline-flex;
+  width: fit-content;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-soft);
+}
+
+.ai-subnav button {
+  min-height: 38px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ai-subnav button.active {
+  background: var(--panel);
+  color: var(--brand-strong);
+  box-shadow: 0 1px 3px rgb(15 23 42 / 10%);
+}
+
+.ai-tab-panel[hidden] {
+  display: none;
+}
+
+.future-ai-layout {
+  display: grid;
+  gap: 16px;
+}
+
+.future-ai-picker,
+.future-ai-empty {
+  gap: 14px;
+}
+
+.future-ai-controls {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.future-ai-controls label {
+  display: grid;
+  gap: 6px;
+}
+
+.future-ai-controls label span {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.future-ai-controls input {
+  min-height: 40px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+}
+
+.future-ai-empty {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  border-color: #f5c56b;
+  background: #fffaf0;
+}
+
+.future-ai-empty > svg {
+  color: #b56a05;
+}
+
+.future-ai-empty h2,
+.future-ai-result h2 {
+  margin: 0;
+}
+
+.future-ai-empty p,
+.future-ai-result p {
+  margin: 5px 0 0;
+  color: var(--muted);
+}
+
+.future-ai-job {
+  margin: 0;
+}
+
+.future-ai-result {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 24px;
+  border-left: 4px solid var(--brand);
+}
+
+.future-ai-result > div:first-child {
+  min-width: 0;
+}
+
+.future-ai-result .eyebrow {
+  display: block;
+  margin-bottom: 5px;
+}
+
+.future-ai-result h2 {
+  font-size: 22px;
+  line-height: 1.25;
+}
+
+.future-ai-result p {
+  max-width: 760px;
+  line-height: 1.5;
+}
+
+.future-ai-result.decrease {
+  border-left-color: #dc6b5d;
+}
+
+.future-ai-result.wait_for_data {
+  border-left-color: #d49a2c;
+}
+
+.future-ai-price {
+  min-width: 210px;
+  display: grid;
+  gap: 5px;
+  padding-left: 20px;
+  border-left: 1px solid var(--line);
+  text-align: right;
+}
+
+.future-ai-price span,
+.future-ai-price em {
+  color: var(--muted);
+  font-size: 12px;
+  font-style: normal;
+}
+
+.future-ai-price strong {
+  color: var(--brand-strong);
+  font-size: 30px;
+  line-height: 1.1;
+}
+
+.future-ai-metrics .metric-card {
+  min-height: 112px;
+  display: grid;
+  grid-template-rows: auto minmax(32px, auto) auto;
+  align-content: start;
+  gap: 8px;
+}
+
+.future-ai-metrics .metric-card > span,
+.future-ai-metrics .metric-card > small {
+  display: block;
+  color: var(--muted);
+  line-height: 1.35;
+}
+
+.future-ai-metrics .metric-card > strong {
+  display: block;
+  font-size: 23px;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.future-ai-detail {
+  align-items: stretch;
+}
+
+.future-ai-detail .panel {
+  min-width: 0;
+}
+
+.future-ai-layout .panel-head a {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--brand-strong);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.availability {
+  display: inline-block;
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+.availability.sold_out {
+  color: var(--danger);
+  font-weight: 700;
+}
+
+.future-ai-loading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
 .ai-hero {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) minmax(180px, auto);
@@ -803,6 +1021,13 @@ select {
   color: var(--text);
   font-size: 13px;
   line-height: 1.45;
+}
+
+.ai-basis-item small {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
 }
 
 .ai-metrics {
@@ -1116,6 +1341,16 @@ select {
   font-weight: 700;
 }
 
+.report-type {
+  min-width: min(360px, 100%);
+}
+
+.report-type small {
+  max-width: 360px;
+  color: var(--muted);
+  line-height: 1.35;
+}
+
 .report-period select {
   min-width: 122px;
   min-height: 42px;
@@ -1350,7 +1585,12 @@ select {
 
 .admin-mapping {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
+}
+
+.admin-mapping > * {
+  min-width: 0;
 }
 
 .admin-key-row {
@@ -1384,7 +1624,7 @@ select {
 
 .admin-create-box {
   display: grid;
-  grid-template-columns: minmax(220px, 1.2fr) 70px minmax(130px, 0.7fr) minmax(240px, 1.2fr) auto;
+  grid-template-columns: minmax(220px, 1.2fr) 70px 82px minmax(130px, 0.7fr) minmax(240px, 1.2fr) auto;
   gap: 10px;
   align-items: center;
   padding: 12px;
@@ -1398,6 +1638,10 @@ select {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+}
+
+.admin-quality-help {
+  color: var(--muted);
 }
 
 .admin-table td {
@@ -1425,6 +1669,10 @@ select {
   width: 58px;
 }
 
+.quality-input {
+  width: 72px;
+}
+
 .id-input {
   min-width: 130px;
 }
@@ -1448,6 +1696,21 @@ select {
 .icon-button:disabled {
   opacity: 0.55;
   cursor: not-allowed;
+}
+
+.admin-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.icon-button.danger {
+  color: var(--danger);
+}
+
+.icon-button.danger:hover:not(:disabled) {
+  border-color: var(--danger);
+  background: #fef2f2;
 }
 
 .settings-layout {
@@ -1735,7 +1998,11 @@ select {
   }
 
   .admin-create-box {
-    grid-template-columns: 1fr 70px;
+    grid-template-columns: minmax(0, 1fr) 58px 70px;
+  }
+
+  .admin-create-box .name-input {
+    min-width: 0;
   }
 
   .admin-create-box .id-input,
@@ -1767,6 +2034,40 @@ select {
 @media (max-width: 560px) {
   .main {
     padding: 16px 14px 94px;
+  }
+
+  .ai-subnav {
+    width: 100%;
+  }
+
+  .ai-subnav button {
+    flex: 1;
+    justify-content: center;
+    padding: 0 8px;
+    font-size: 12px;
+  }
+
+  .future-ai-controls,
+  .future-ai-controls label,
+  .future-ai-controls .button {
+    width: 100%;
+  }
+
+  .future-ai-empty,
+  .future-ai-result {
+    grid-template-columns: 1fr;
+  }
+
+  .future-ai-empty .button {
+    width: 100%;
+  }
+
+  .future-ai-price {
+    min-width: 0;
+    padding: 14px 0 0;
+    border-top: 1px solid var(--line);
+    border-left: 0;
+    text-align: left;
   }
 
   .mobile-appbar {

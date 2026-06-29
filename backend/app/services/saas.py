@@ -7,6 +7,7 @@ import json
 import secrets
 from typing import Any
 
+from app.core.config import settings
 from app.services.legacy_bridge import db_config, legacy_module
 
 
@@ -247,7 +248,7 @@ def login(email: str, password: str, tenant_id: int = 1) -> dict[str, Any]:
 def current_user(token: str | None) -> dict[str, Any] | None:
     ensure_saas_schema()
     if not token:
-        return _default_context()
+        return _default_context() if settings.allow_demo_auth_bypass else None
     cfg = db_config()
     db = legacy_module("db")
     conn = db.get_conn(cfg)
@@ -269,7 +270,7 @@ def current_user(token: str | None) -> dict[str, Any] | None:
     cur.close()
     conn.close()
     if not row:
-        return _default_context()
+        return None
     return _user_payload(row)
 
 

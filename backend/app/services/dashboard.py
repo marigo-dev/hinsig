@@ -28,11 +28,22 @@ def dashboard_summary(
     dates = date_range(days, start_date, end_date)
     today = dt.date.today()
     occupancy = _today_occupancy(db, cfg, tid, today)
+    actual_occupancy = occupancy.get("occupancy_pct")
+    effective_occupancy = float(actual_occupancy) if actual_occupancy is not None else 50.0
 
     compset = analytics.compset_table(cfg, own_id, dates, tid) if own_id else []
     stats = analytics.market_stats(cfg, own_id, today, tid) if own_id else {}
     recommendation = (
-        recommender.run_for_date(cfg, own_id, today, occupancy_pct=target_occ, base_price=base_price, tenant_id=tid)
+        recommender.run_for_date(
+            cfg,
+            own_id,
+            today,
+            occupancy_pct=effective_occupancy,
+            base_price=base_price,
+            pickup_1d=int(occupancy.get("pickup_1d") or 0),
+            pickup_7d=int(occupancy.get("pickup_7d") or 0),
+            tenant_id=tid,
+        )
         if own_id
         else None
     )
@@ -50,7 +61,7 @@ def dashboard_summary(
         if own_row and price_map:
             recommendation = recommender.run_from_prices(
                 price_map,
-                occupancy_pct=target_occ,
+                occupancy_pct=effective_occupancy,
                 base_price=base_price or stats.get("market_min") or 0,
                 our_hotel_name=own_row["hotel_name"],
                 date_of_stay=today,
@@ -105,6 +116,8 @@ def _today_occupancy(db, cfg: dict, tenant_id: int, today: dt.date) -> dict:
             "total_rooms": None,
             "occupancy_pct": None,
             "adr": None,
+            "pickup_1d": 0,
+            "pickup_7d": 0,
         }
     row = rows[0]
     return {
@@ -113,6 +126,8 @@ def _today_occupancy(db, cfg: dict, tenant_id: int, today: dt.date) -> dict:
         "total_rooms": row.get("total_rooms"),
         "occupancy_pct": row.get("occupancy_pct"),
         "adr": row.get("adr"),
+        "pickup_1d": row.get("pickup_1d"),
+        "pickup_7d": row.get("pickup_7d"),
     }
 
 

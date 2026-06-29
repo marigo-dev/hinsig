@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import datetime as dt
 
-from fastapi import APIRouter, BackgroundTasks
+from fastapi import APIRouter, BackgroundTasks, Depends
 
+from app.api.deps import auth_context, require_role
 from app.services.saas import system_health
 from app.services.dashboard import dashboard_summary, latest_prices, recommendation_for_date
 from app.services.jobs import create_job, finish_job, get_job, latest_job, update_job
@@ -105,41 +106,41 @@ def _run_future_scrape_job(
 
 @router.get("")
 def get_dashboard(
-    tenant_id: int = 1,
     days: int = 8,
     start_date: dt.date | None = None,
     end_date: dt.date | None = None,
     include_ai: bool = False,
+    ctx: dict = Depends(auth_context),
 ) -> dict:
-    return dashboard_summary(tenant_id, days, start_date, end_date, include_ai)
+    return dashboard_summary(int(ctx["tenant_id"]), days, start_date, end_date, include_ai)
 
 
 @router.get("/status")
-def get_dashboard_status() -> dict:
+def get_dashboard_status(ctx: dict = Depends(auth_context)) -> dict:
     health = system_health()
     return {"ok": health.get("ok", False), "system": health}
 
 
 @router.get("/prices")
 def get_prices(
-    tenant_id: int = 1,
     days: int = 8,
     start_date: dt.date | None = None,
     end_date: dt.date | None = None,
+    ctx: dict = Depends(auth_context),
 ) -> dict:
-    return latest_prices(tenant_id, days, start_date, end_date)
+    return latest_prices(int(ctx["tenant_id"]), days, start_date, end_date)
 
 
 @router.get("/recommendation")
 def get_recommendation(
     date_of_stay: dt.date | None = None,
-    tenant_id: int = 1,
     occupancy_pct: int = 65,
     base_price: float | None = None,
+    ctx: dict = Depends(auth_context),
 ) -> dict:
     return recommendation_for_date(
         date_of_stay or dt.date.today(),
-        tenant_id,
+        int(ctx["tenant_id"]),
         occupancy_pct,
         base_price,
     )
@@ -148,10 +149,11 @@ def get_recommendation(
 @router.post("/scrape")
 def scrape_now(
     background_tasks: BackgroundTasks,
-    tenant_id: int = 1,
     date_of_stay: dt.date | None = None,
     wait: bool = False,
+    ctx: dict = Depends(require_role("owner", "manager", "admin")),
 ) -> dict:
+    tenant_id = int(ctx["tenant_id"])
     if wait:
         return run_scrape_once(tenant_id, date_of_stay, "api")
     job = create_job(tenant_id, date_of_stay)
@@ -162,12 +164,13 @@ def scrape_now(
 @router.post("/scrape/future")
 def scrape_future(
     background_tasks: BackgroundTasks,
-    tenant_id: int = 1,
     days: int = 8,
     start_date: dt.date | None = None,
     end_date: dt.date | None = None,
     wait: bool = False,
+    ctx: dict = Depends(require_role("owner", "manager", "admin")),
 ) -> dict:
+    tenant_id = int(ctx["tenant_id"])
     days = max(1, min(days, 30))
     if start_date and end_date and end_date > start_date:
         days = min((end_date - start_date).days, 30)
@@ -180,12 +183,12 @@ def scrape_future(
 
 
 @router.get("/scrape/latest")
-def get_latest_scrape_job() -> dict:
-    job = latest_job()
+def get_latest_scrape_job(ctx: dict = Depends(auth_context)) -> dict:
+    job = latest_job(int(ctx["tenant_id"]))
     return {"ok": bool(job), "job": job}
 
 
 @router.get("/scrape/{job_id}")
-def get_scrape_job(job_id: str) -> dict:
-    job = get_job(job_id)
+def get_scrape_job(job_id: str, ctx: dict = Depends(auth_context)) -> dict:
+    job = get_job(job_id, int(ctx["tenant_id"]))
     return {"ok": bool(job), "job": job}

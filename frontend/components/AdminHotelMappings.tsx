@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Eye, EyeOff, KeyRound, Loader2, Plus, Power, RotateCcw, Save } from "lucide-react";
+import { Check, Eye, EyeOff, KeyRound, Loader2, Plus, Power, RotateCcw, Save, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import type { HotelCatalogItem } from "../lib/api";
@@ -11,6 +11,7 @@ const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "/api";
 type Draft = {
   name: string;
   star_rating: string;
+  quality_score: string;
   trivago_id: string;
   trivago_slug: string;
 };
@@ -23,6 +24,7 @@ function draftFromItem(item: HotelCatalogItem): Draft {
   return {
     name: item.name,
     star_rating: item.star_rating ? String(item.star_rating) : "",
+    quality_score: item.quality_score ? String(item.quality_score) : "",
     trivago_id: item.trivago_id ?? "",
     trivago_slug: item.trivago_slug ?? "",
   };
@@ -35,6 +37,7 @@ export function AdminHotelMappings({ items }: AdminHotelMappingsProps) {
   const [newHotel, setNewHotel] = useState<Draft>({
     name: "",
     star_rating: "",
+    quality_score: "",
     trivago_id: "",
     trivago_slug: "",
   });
@@ -43,11 +46,12 @@ export function AdminHotelMappings({ items }: AdminHotelMappingsProps) {
   );
   const [savingId, setSavingId] = useState<number | null>(null);
   const [changingId, setChangingId] = useState<number | null>(null);
+  const [deletingId, setDeletingId] = useState<number | null>(null);
   const [creating, setCreating] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const editableItems = items.filter((item) => !item.is_own_property && (showInactive || item.active));
+  const editableItems = items.filter((item) => item.is_own_property || showInactive || item.active);
 
   function updateDraft(id: number, patch: Partial<Draft>) {
     setDrafts((current) => ({
@@ -80,6 +84,7 @@ export function AdminHotelMappings({ items }: AdminHotelMappingsProps) {
         body: JSON.stringify({
           name: draft.name,
           star_rating: draft.star_rating ? Number(draft.star_rating) : null,
+          quality_score: draft.quality_score ? Number(draft.quality_score) : null,
           trivago_id: draft.trivago_id,
           trivago_slug: draft.trivago_slug,
           active: item.active,
@@ -114,6 +119,7 @@ export function AdminHotelMappings({ items }: AdminHotelMappingsProps) {
         body: JSON.stringify({
           name: newHotel.name,
           star_rating: newHotel.star_rating ? Number(newHotel.star_rating) : null,
+          quality_score: newHotel.quality_score ? Number(newHotel.quality_score) : null,
           trivago_id: newHotel.trivago_id,
           trivago_slug: newHotel.trivago_slug,
         }),
@@ -123,7 +129,7 @@ export function AdminHotelMappings({ items }: AdminHotelMappingsProps) {
         throw new Error(data.detail ?? data.error ?? `API error ${res.status}`);
       }
       setMessage(`${newHotel.name} eklendi.`);
-      setNewHotel({ name: "", star_rating: "", trivago_id: "", trivago_slug: "" });
+      setNewHotel({ name: "", star_rating: "", quality_score: "", trivago_id: "", trivago_slug: "" });
       router.refresh();
     } catch (exc) {
       setError(exc instanceof Error ? exc.message : "Otel eklenemedi.");
@@ -160,6 +166,39 @@ export function AdminHotelMappings({ items }: AdminHotelMappingsProps) {
     }
   }
 
+  async function deleteItem(item: HotelCatalogItem) {
+    if (!hasAdminKey() || item.is_own_property) return;
+    const confirmed = window.confirm(
+      `${item.name} kalici olarak silinsin mi?\n\nBu otele ait rakip secimi ve fiyat gecmisi de silinecek.`,
+    );
+    if (!confirmed) return;
+
+    setDeletingId(item.id);
+    setMessage(null);
+    setError(null);
+    try {
+      const res = await fetch(`${API_BASE}/setup/hotels/${item.id}`, {
+        method: "DELETE",
+        headers: authHeaders({ "x-admin-key": adminKey.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        throw new Error(data.detail ?? data.error ?? `API error ${res.status}`);
+      }
+      setMessage(`${item.name} kalici olarak silindi.`);
+      setDrafts((current) => {
+        const next = { ...current };
+        delete next[item.id];
+        return next;
+      });
+      router.refresh();
+    } catch (exc) {
+      setError(exc instanceof Error ? exc.message : "Otel silinemedi.");
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
   return (
     <section className="panel admin-mapping">
       <div className="admin-key-row">
@@ -193,6 +232,14 @@ export function AdminHotelMappings({ items }: AdminHotelMappingsProps) {
           placeholder="*"
         />
         <input
+          className="admin-input quality-input"
+          value={newHotel.quality_score}
+          onChange={(event) => setNewHotel((current) => ({ ...current, quality_score: event.target.value }))}
+          inputMode="decimal"
+          placeholder="Puan"
+          title="Rekabet gucu puani (1-10)"
+        />
+        <input
           className="admin-input id-input"
           value={newHotel.trivago_id}
           onChange={(event) => setNewHotel((current) => ({ ...current, trivago_id: event.target.value }))}
@@ -219,6 +266,9 @@ export function AdminHotelMappings({ items }: AdminHotelMappingsProps) {
         <span className="status-text">
           {editableItems.length} otel listeleniyor · {items.filter((item) => !item.is_own_property && !item.active).length} pasif
         </span>
+        <small className="admin-quality-help">
+          Kalite puani marka, konum, tesis ve misafir tercihini 1-10 araliginda temsil eder.
+        </small>
         <button className="button secondary" type="button" onClick={() => setShowInactive((value) => !value)}>
           {showInactive ? <EyeOff size={17} /> : <Eye size={17} />}
           {showInactive ? "Pasifleri gizle" : "Pasifleri goster"}
@@ -237,6 +287,7 @@ export function AdminHotelMappings({ items }: AdminHotelMappingsProps) {
             <tr>
               <th>Otel</th>
               <th>Yildiz</th>
+              <th>Kalite</th>
               <th>Trivago ID</th>
               <th>Trivago slug</th>
               <th>Durum</th>
@@ -268,6 +319,16 @@ export function AdminHotelMappings({ items }: AdminHotelMappingsProps) {
                   </td>
                   <td>
                     <input
+                      className="admin-input quality-input"
+                      value={draft.quality_score}
+                      onChange={(event) => updateDraft(item.id, { quality_score: event.target.value })}
+                      inputMode="decimal"
+                      placeholder="1-10"
+                      title="Rekabet gucu puani (1-10)"
+                    />
+                  </td>
+                  <td>
+                    <input
                       className="admin-input id-input"
                       value={draft.trivago_id}
                       onChange={(event) => updateDraft(item.id, { trivago_id: event.target.value })}
@@ -288,21 +349,33 @@ export function AdminHotelMappings({ items }: AdminHotelMappingsProps) {
                     </span>
                   </td>
                   <td>
-                    <button
-                      className="icon-button"
-                      type="button"
-                      onClick={() => changeActive(item, !item.active)}
-                      disabled={changingId === item.id}
-                      title={item.active ? "Pasife al" : "Aktif et"}
-                    >
-                      {changingId === item.id ? (
-                        <Loader2 size={16} className="spin" />
-                      ) : item.active ? (
-                        <Power size={16} />
-                      ) : (
-                        <RotateCcw size={16} />
-                      )}
-                    </button>
+                    <div className="admin-row-actions">
+                      <button
+                        className="icon-button"
+                        type="button"
+                        onClick={() => changeActive(item, !item.active)}
+                        disabled={item.is_own_property || changingId === item.id || deletingId === item.id}
+                        title={item.is_own_property ? "Kendi oteliniz aktif kalir" : item.active ? "Pasife al" : "Aktif et"}
+                      >
+                        {changingId === item.id ? (
+                          <Loader2 size={16} className="spin" />
+                        ) : item.active ? (
+                          <Power size={16} />
+                        ) : (
+                          <RotateCcw size={16} />
+                        )}
+                      </button>
+                      <button
+                        className="icon-button danger"
+                        type="button"
+                        onClick={() => deleteItem(item)}
+                        disabled={item.is_own_property || deletingId === item.id}
+                        title={item.is_own_property ? "Kendi oteliniz silinemez" : "Kalici olarak sil"}
+                        aria-label={`${item.name} otelini sil`}
+                      >
+                        {deletingId === item.id ? <Loader2 size={16} className="spin" /> : <Trash2 size={16} />}
+                      </button>
+                    </div>
                   </td>
                   <td>
                     <button

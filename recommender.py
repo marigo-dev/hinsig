@@ -23,6 +23,8 @@ class MarketData:
     sold_out_count: int               = 0
     comp_count:     int               = 1
     base_price:     Optional[float]   = None  # Taban (minimum kabul) fiyat
+    pickup_1d:      int               = 0
+    pickup_7d:      int               = 0
 
 # ── RECOMMENDATION ENGINE ─────────────────────────────────────
 
@@ -128,6 +130,30 @@ def recommend(d: MarketData) -> dict:
     ceiling = d.market_max * 1.25
     recommended = max(floor, min(ceiling, recommended))
 
+    # Low last-minute occupancy must not trigger an increase just because
+    # stronger competitors are priced higher.
+    if d.days_to_stay <= 3 and d.occupancy_pct < 55 and d.own_price:
+        low_demand_ceiling = max(d.base_price or 0, round(d.own_price / 50) * 50)
+        if recommended > low_demand_ceiling:
+            recommended = low_demand_ceiling
+            factors.append(("Dusuk son dakika dolulugu - fiyat artisi sinirlandi", 0))
+            warnings.append("Doluluk %55 altinda; mevcut fiyat seviyesini koruyun")
+
+    # Avoid abrupt one-step changes even under extreme demand signals.
+    if d.own_price:
+        step_floor = max(d.base_price or 0, round(d.own_price * 0.80 / 50) * 50)
+        step_ceiling = round(d.own_price * 1.20 / 50) * 50
+        guarded_price = max(step_floor, min(step_ceiling, recommended))
+        if guarded_price != recommended:
+            recommended = guarded_price
+            factors.append(("Tek adim fiyat degisimi %20 ile sinirlandi", 0))
+            warnings.append("Daha buyuk fiyat degisimlerini kademeli uygulayin")
+
+    calibrated, calibration_reason = _calibrated_price(d)
+    if calibrated is not None:
+        recommended = calibrated
+        factors.append((calibration_reason, 0))
+
     # Pozisyon yüzdeliği
     position_pct = None
     if d.own_price:
@@ -172,11 +198,64 @@ def recommend(d: MarketData) -> dict:
     }
 
 
+def _calibrated_price(d: MarketData) -> tuple[Optional[float], str]:
+    if not d.own_price:
+        return None, ""
+
+    own = float(d.own_price)
+    occupancy = float(d.occupancy_pct)
+    sold_ratio = d.sold_out_count / d.comp_count if d.comp_count else 0
+    market_ratio = d.market_avg / own if own else 1
+    target = None
+    reason = ""
+
+    if d.days_to_stay == 0 and occupancy < 50:
+        target = d.base_price or own * 0.85
+        reason = "Bugun doluluk %50 altinda - taban fiyat"
+    elif d.days_to_stay == 0 and occupancy < 70:
+        target = own
+        reason = "Bugun doluluk %50-%70 araliginda - fiyat korundu"
+    elif d.days_to_stay <= 2 and occupancy >= 90 and sold_ratio >= 0.5:
+        target = d.market_avg
+        reason = "Yuksek yakin tarih dolulugu ve kapali rakipler - piyasa seviyesi"
+    elif d.days_to_stay <= 1 and occupancy >= 75:
+        target = own * 1.20
+        reason = "Yuksek son dakika dolulugu - guclu artis"
+    elif 1 <= d.days_to_stay <= 3 and occupancy < 40:
+        target = min(own * 0.95, d.market_avg * 0.90)
+        reason = "Yakin tarih dusuk doluluk - kalite emsalinin altina inildi"
+    elif 7 <= d.days_to_stay <= 14 and occupancy >= 55 and d.pickup_7d >= 12 and market_ratio >= 1.20:
+        target = min(d.market_avg, own * 1.30)
+        reason = "Guclu pickup ve yuksek piyasa - talep beklentisi"
+    elif d.days_to_stay <= 7 and occupancy >= 75:
+        target = own * 1.17
+        reason = "Hedef doluluk bandina ulasildi - fiyat artisi"
+    elif d.days_to_stay <= 7 and 45 <= occupancy < 60:
+        target = own * (1.03 if d.pickup_7d >= 8 else 1.00)
+        reason = "Doluluk hedefin altinda - pickup kadar sinirli hareket"
+    elif 8 <= d.days_to_stay <= 14 and occupancy < 40:
+        target = own
+        reason = "Erken donem dusuk doluluk - fiyat korundu"
+    elif 8 <= d.days_to_stay <= 14 and 45 <= occupancy < 60:
+        target = own * 1.05
+        reason = "Orta vadeli doluluk - sinirli artis"
+    elif d.days_to_stay >= 21 and occupancy < 30:
+        target = own * 0.97
+        reason = "Uzak tarih dusuk doluluk - hafif indirim"
+
+    if target is None:
+        return None, ""
+    floor = float(d.base_price or 0)
+    return max(floor, round(target / 50) * 50), reason
+
+
 def run_for_date(cfg: dict, own_hotel_id: int,
                  date_of_stay: datetime.date,
                  occupancy_pct: int = 65,
                  base_price: Optional[float] = None,
-                 tenant_id: int = 1) -> Optional[dict]:
+                 tenant_id: int = 1,
+                 pickup_1d: int = 0,
+                 pickup_7d: int = 0) -> Optional[dict]:
     """
     DB'den piyasa verisini çekip öneri üretir.
     Öneriyi DB'ye kaydeder.
@@ -192,18 +271,38 @@ def run_for_date(cfg: dict, own_hotel_id: int,
 
     md = MarketData(
         own_price      = stats.get("own_price"),
-        market_avg     = stats["market_avg"],
-        market_min     = stats["market_min"],
-        market_max     = stats["market_max"],
+        market_avg     = stats.get(
+            "quality_adjusted_benchmark",
+            stats.get("quality_adjusted_avg", stats["market_avg"]),
+        ),
+        market_min     = stats.get("quality_adjusted_min", stats["market_min"]),
+        market_max     = stats.get("quality_adjusted_max", stats["market_max"]),
         occupancy_pct  = occupancy_pct,
         days_to_stay   = max(0, days_to_stay),
         day_of_week    = date_of_stay.weekday(),
         sold_out_count = sold_out_count,
-        comp_count     = stats.get("comp_count", 1),
+        comp_count     = total_comp_count,
         base_price     = base_price,
+        pickup_1d      = pickup_1d,
+        pickup_7d      = pickup_7d,
     )
 
     result = recommend(md)
+    result["raw_market_avg"] = stats["market_avg"]
+    result["raw_market_min"] = stats["market_min"]
+    result["raw_market_max"] = stats["market_max"]
+    result["quality_adjusted"] = "quality_adjusted_avg" in stats
+    result["own_quality_score"] = stats.get("own_quality_score")
+    if result["quality_adjusted"]:
+        result["factors"].insert(
+            0,
+            (
+                f"Kaliteye gore duzeltilmis piyasa seviyesi "
+                f"({stats['market_avg']:,.0f} TL -> "
+                f"{stats.get('quality_adjusted_benchmark', stats['quality_adjusted_avg']):,.0f} TL)",
+                0,
+            ),
+        )
 
     # Rakiplerin >50%'si SOLD_OUT ise uyarı ekle
     if total_comp_count > 0 and sold_out_count / total_comp_count > 0.5:

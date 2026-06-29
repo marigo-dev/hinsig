@@ -14,12 +14,15 @@ class HotelCreate(BaseModel):
     city: str = "Ankara"
     country: str = "TR"
     star_rating: int | None = None
+    quality_score: float | None = None
     trivago_id: str = ""
     trivago_slug: str = ""
 
 
 class HotelPatch(BaseModel):
     name: str
+    star_rating: int | None = None
+    quality_score: float | None = None
     trivago_id: str = ""
     trivago_slug: str = ""
 
@@ -38,6 +41,7 @@ def create(payload: HotelCreate, ctx: dict = Depends(require_role("owner", "mana
     return create_hotel(
         name=payload.name,
         star_rating=payload.star_rating,
+        quality_score=payload.quality_score,
         trivago_id=payload.trivago_id,
         trivago_slug=payload.trivago_slug,
         tenant_id=int(ctx["tenant_id"]),
@@ -49,7 +53,8 @@ def patch(hotel_id: int, payload: HotelPatch, ctx: dict = Depends(require_role("
     return update_hotel_mapping(
         hotel_id=hotel_id,
         name=payload.name,
-        star_rating=None,
+        star_rating=payload.star_rating,
+        quality_score=payload.quality_score,
         trivago_id=payload.trivago_id,
         trivago_slug=payload.trivago_slug,
         tenant_id=int(ctx["tenant_id"]),

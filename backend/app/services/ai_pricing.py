@@ -18,6 +18,8 @@ def _system_prompt(language: str) -> str:
     return f"""You are Hinsig AI, a hotel revenue management assistant.
 Use only the supplied tool data. Currency is TRY.
 Produce a daily pricing action that balances revenue and occupancy.
+Use quality_adjusted market values for pricing decisions. Raw market values are descriptive only.
+Hotel quality scores represent relative brand, location, facilities and guest preference strength.
 State uncertainty clearly and respond in concise, operational {response_language}.
 Never describe target occupancy as actual occupancy when PMS occupancy is missing.
 
@@ -134,6 +136,32 @@ def ai_price_advice(
         }
         _CACHE[cache_key] = (time.time(), result)
         return result
+
+
+def cached_or_fast_price_advice(
+    tenant_id: int | None = None,
+    date_of_stay: dt.date | None = None,
+    language: str = "tr",
+) -> dict[str, Any]:
+    tid = tenant_id or settings.default_tenant_id
+    stay_date = date_of_stay or dt.date.today()
+    language = "en" if language.lower().startswith("en") else "tr"
+    cache_key = f"{tid}:{stay_date.isoformat()}:{settings.ollama_model}:{language}"
+    cached = _CACHE.get(cache_key)
+    if cached and time.time() - cached[0] < _CACHE_TTL_SECONDS:
+        return {**cached[1], "cached": True}
+
+    context = pricing_context(tid, stay_date)
+    if not context.get("ok"):
+        return {"ok": False, "source": "tool_context", **context}
+    rule = context["tool_results"].get("rule_recommendation")
+    return {
+        "ok": True,
+        "source": "fast_fallback",
+        "model": settings.ollama_model,
+        "advice": _fallback_advice(rule, context, language),
+        "context": context,
+    }
 
 
 def explain_price_question(
@@ -342,6 +370,9 @@ def _date_facts(context: dict[str, Any]) -> dict[str, Any]:
         "own_hotel_name": settings_data.get("own_hotel_name"),
         "own_hotel_price": market.get("own_price"),
         "market_average": market.get("market_avg"),
+        "quality_adjusted_market_average": market.get("quality_adjusted_avg"),
+        "quality_adjusted_market_benchmark": market.get("quality_adjusted_benchmark"),
+        "own_quality_score": market.get("own_quality_score"),
         "market_minimum": market.get("market_min"),
         "market_maximum": market.get("market_max"),
         "recommended_price": pricing.get("recommended_price"),
@@ -498,6 +529,24 @@ def _normalize_advice(advice: dict[str, Any], context: dict[str, Any], language:
     except Exception:
         confidence = 0.5
     occupancy = context["tool_results"].get("occupancy_snapshot") or {}
+    market = context["tool_results"].get("market_snapshot") or {}
+    low_occupancy_guard = False
+    try:
+        stay_date = dt.date.fromisoformat(str(context.get("date_of_stay")))
+        days_to_stay = max(0, (stay_date - dt.date.today()).days)
+        actual_occupancy = occupancy.get("occupancy_pct")
+        rule_price = rule.get("recommended_price")
+        if actual_occupancy is not None and float(actual_occupancy) < 55 and days_to_stay <= 3 and rule_price:
+            recommended = min(float(recommended), float(rule_price))
+            low_occupancy_guard = True
+    except (TypeError, ValueError):
+        pass
+    settings_data = context["tool_results"].get("hotel_settings") or {}
+    configured_floor = float(settings_data.get("base_price") or 0)
+    rule_price = rule.get("recommended_price")
+    if rule_price and recommended:
+        lower_bound = max(configured_floor, float(rule_price) * 0.95)
+        recommended = max(lower_bound, min(float(rule_price) * 1.05, float(recommended)))
     reasons = [
         reason
         for reason in _list_of_strings(advice.get("reasons"))
@@ -506,6 +555,62 @@ def _normalize_advice(advice: dict[str, Any], context: dict[str, Any], language:
     risks = _list_of_strings(advice.get("risks"))
     next_steps = _list_of_strings(advice.get("next_steps"))
     summary = str(advice.get("summary") or ("Data reviewed." if language == "en" else "Veriler incelendi."))
+    title = str(advice.get("title") or ("AI price recommendation" if language == "en" else "AI fiyat tavsiyesi"))
+    current_price = market.get("own_price")
+    if current_price and recommended:
+        if float(recommended) > float(current_price) * 1.02:
+            action = "increase"
+        elif float(recommended) < float(current_price) * 0.98:
+            action = "decrease"
+        else:
+            action = "hold"
+    if low_occupancy_guard:
+        if language == "en":
+            if action == "increase":
+                title = "Raise the rate to the configured floor"
+                summary = (
+                    f"Occupancy is {float(occupancy['occupancy_pct']):.0f}%, but the current rate is below "
+                    f"the {configured_floor:,.0f} TL floor. The increase is limited to the floor."
+                )
+            else:
+                title = "Reduce price while occupancy is low" if action == "decrease" else "Hold price while occupancy is low"
+                summary = (
+                    f"Occupancy is {float(occupancy['occupancy_pct']):.0f}%. "
+                    "The low last-minute occupancy guard prevents a price increase"
+                    + (" and supports a controlled reduction." if action == "decrease" else ".")
+                )
+            reasons = ["Actual occupancy is below 55% close to the stay date.", *reasons][:6]
+            risks = ["Increasing the rate now may slow last-minute conversion.", *risks][:6]
+        else:
+            if action == "increase":
+                title = "Fiyati tanimli taban seviyeye yukseltin"
+                summary = (
+                    f"Doluluk %{float(occupancy['occupancy_pct']):.0f}, ancak mevcut fiyat "
+                    f"{configured_floor:,.0f} TL tabanin altinda. Artis taban fiyatla sinirli."
+                )
+            else:
+                title = "Doluluk dusukken fiyati dusurun" if action == "decrease" else "Doluluk dusukken fiyati koruyun"
+                summary = (
+                    f"Doluluk %{float(occupancy['occupancy_pct']):.0f}. "
+                    "Dusuk son dakika dolulugu korumasi fiyat artisini engelliyor"
+                    + (" ve kontrollu bir indirimi destekliyor." if action == "decrease" else ".")
+                )
+            reasons = ["Konaklama tarihi yakinken gercek doluluk %55'in altinda.", *reasons][:6]
+            risks = ["Simdi fiyat artirmak son dakika donusumunu yavaslatabilir.", *risks][:6]
+    elif language == "en":
+        title = {
+            "increase": "Increase price",
+            "decrease": "Decrease price",
+            "hold": "Hold price",
+            "wait_for_data": "Wait for more data",
+        }[action]
+    else:
+        title = {
+            "increase": "Fiyati artirin",
+            "decrease": "Fiyati dusurun",
+            "hold": "Fiyati koruyun",
+            "wait_for_data": "Daha fazla veri bekleyin",
+        }[action]
     if occupancy.get("occupancy_pct") is None:
         confidence = min(confidence, 0.65)
         reasons = [
@@ -534,7 +639,7 @@ def _normalize_advice(advice: dict[str, Any], context: dict[str, Any], language:
         "recommended_price": int(recommended) if recommended else None,
         "action": action,
         "confidence": confidence,
-        "title": str(advice.get("title") or ("AI price recommendation" if language == "en" else "AI fiyat tavsiyesi")),
+        "title": title,
         "summary": summary,
         "reasons": reasons,
         "risks": risks,
@@ -568,9 +673,9 @@ def _fallback_advice(rule: dict | None, context: dict[str, Any], language: str) 
     current = rule.get("current_price")
     recommended = rule.get("recommended_price")
     action = "hold"
-    if current and recommended and recommended > current * 1.05:
+    if current and recommended and recommended > current * 1.02:
         action = "increase"
-    elif current and recommended and recommended < current * 0.95:
+    elif current and recommended and recommended < current * 0.98:
         action = "decrease"
     if language == "en":
         return {
@@ -586,12 +691,12 @@ def _fallback_advice(rule: dict | None, context: dict[str, Any], language: str) 
     return {
         "recommended_price": recommended,
         "action": action,
-        "confidence": rule.get("confidence", 0.5),
-        "title": "Kural motoru tavsiyesi",
-        "summary": "Hinsig AI yanit vermedigi icin mevcut kural motoru tavsiyesi kullanildi.",
+        "confidence": min(float(rule.get("confidence", 0.5)), 0.65),
+        "title": "Hinsig AI güvenli fiyat tavsiyesi",
+        "summary": "Hinsig AI mevcut otel, doluluk ve piyasa verilerinden güvenli bir fiyat tavsiyesi oluşturdu.",
         "reasons": [factor[0] for factor in rule.get("factors", [])[:4]],
         "risks": rule.get("warnings", [])[:3],
-        "next_steps": ["AI servisini kontrol edin.", "Tavsiyeyi fiyat ekranindaki piyasa verisiyle karsilastirin."],
+        "next_steps": ["Doluluk ve pickup verisini kontrol edin.", "Tavsiyeyi güncel rakip fiyatlarıyla karşılaştırın."],
     }
 
 

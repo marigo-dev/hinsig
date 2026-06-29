@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
+from app.api.deps import auth_context, require_role
 from app.services.app_settings import get_app_settings, update_app_settings
 
 router = APIRouter(prefix="/settings", tags=["settings"])
@@ -20,14 +21,17 @@ class SettingsUpdate(BaseModel):
 
 
 @router.get("")
-def read_settings(tenant_id: int = 1) -> dict:
-    return get_app_settings(tenant_id)
+def read_settings(ctx: dict = Depends(auth_context)) -> dict:
+    return get_app_settings(int(ctx["tenant_id"]))
 
 
 @router.put("")
-def save_settings(payload: SettingsUpdate, tenant_id: int = 1) -> dict:
+def save_settings(
+    payload: SettingsUpdate,
+    ctx: dict = Depends(require_role("owner", "manager", "admin")),
+) -> dict:
     return update_app_settings(
-        tenant_id=tenant_id,
+        tenant_id=int(ctx["tenant_id"]),
         tenant_name=payload.tenant_name,
         timezone=payload.timezone,
         currency=payload.currency,

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import statistics
 from typing import Any
 
 from app.core.config import settings
@@ -35,8 +36,10 @@ def pricing_context(tenant_id: int | None = None, date_of_stay: dt.date | None =
         cfg,
         own_id,
         stay_date,
-        occupancy_pct=float(actual_occ) if actual_occ is not None else target_occ,
+        occupancy_pct=float(actual_occ) if actual_occ is not None else 50.0,
         base_price=base_price,
+        pickup_1d=int(occupancy.get("pickup_1d") or 0),
+        pickup_7d=int(occupancy.get("pickup_7d") or 0),
         tenant_id=tid,
     )
 
@@ -56,7 +59,7 @@ def pricing_context(tenant_id: int | None = None, date_of_stay: dt.date | None =
             "occupancy_snapshot": occupancy,
             "occupancy_basis": {
                 "source": "pms_actual" if actual_occ is not None else "target_fallback",
-                "effective_occupancy_pct": float(actual_occ) if actual_occ is not None else target_occ,
+                "effective_occupancy_pct": float(actual_occ) if actual_occ is not None else 50.0,
                 "actual_occupancy_available": actual_occ is not None,
             },
             "rule_recommendation": rule_recommendation,
@@ -75,6 +78,7 @@ def _today_compset(compset: list[dict], date_key: str) -> list[dict]:
             {
                 "hotel_name": row.get("hotel_name"),
                 "is_own": row.get("is_own"),
+                "quality_score": row.get("quality_score"),
                 "price": entry.get("price"),
                 "availability": entry.get("avail"),
                 "avg_price": row.get("avg_price"),
@@ -95,6 +99,8 @@ def _occupancy_for_date(db, cfg: dict, tenant_id: int, check_date: dt.date) -> d
             "total_rooms": None,
             "occupancy_pct": None,
             "adr": None,
+            "pickup_1d": 0,
+            "pickup_7d": 0,
         }
     row = rows[0]
     return {
@@ -103,14 +109,20 @@ def _occupancy_for_date(db, cfg: dict, tenant_id: int, check_date: dt.date) -> d
         "total_rooms": row.get("total_rooms"),
         "occupancy_pct": row.get("occupancy_pct"),
         "adr": row.get("adr"),
+        "pickup_1d": row.get("pickup_1d"),
+        "pickup_7d": row.get("pickup_7d"),
     }
 
 
 def _stats_from_compset(compset: list[dict], date_key: str) -> dict:
     own_price = None
+    own_quality = 5.0
     comp_prices = []
+    adjusted_prices = []
     sold_out = 0
     for row in compset:
+        if row.get("is_own"):
+            own_quality = float(row.get("quality_score") or 5)
         entry = row.get("prices", {}).get(date_key, {})
         price = entry.get("price")
         if entry.get("avail") == "sold_out" and not row.get("is_own"):
@@ -125,12 +137,25 @@ def _stats_from_compset(compset: list[dict], date_key: str) -> dict:
     if not comp_prices:
         return {"own_price": own_price, "sold_out_count": sold_out}
 
+    for row in compset:
+        if row.get("is_own"):
+            continue
+        entry = row.get("prices", {}).get(date_key, {})
+        if entry.get("price"):
+            competitor_quality = float(row.get("quality_score") or 5)
+            adjusted_prices.append(float(entry["price"]) * own_quality / competitor_quality)
+
     below = sum(1 for price in comp_prices if own_price and price < own_price)
     return {
         "own_price": round(own_price) if own_price else None,
         "market_avg": round(sum(comp_prices) / len(comp_prices)),
         "market_min": round(min(comp_prices)),
         "market_max": round(max(comp_prices)),
+        "quality_adjusted_avg": round(sum(adjusted_prices) / len(adjusted_prices)),
+        "quality_adjusted_benchmark": round(statistics.median(adjusted_prices)),
+        "quality_adjusted_min": round(min(adjusted_prices)),
+        "quality_adjusted_max": round(max(adjusted_prices)),
+        "own_quality_score": own_quality,
         "position_pct": round(below / len(comp_prices) * 100) if own_price else None,
         "comp_count": len(comp_prices),
         "sold_out_count": sold_out,

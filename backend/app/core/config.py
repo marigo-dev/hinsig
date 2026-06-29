@@ -43,6 +43,10 @@ class Settings:
     default_tenant_id: int = _int_env("DEFAULT_TENANT_ID", 1)
     scraper_headless: bool = _bool_env("SCRAPER_HEADLESS", False)
     scraper_default_days: int = _int_env("SCRAPER_DEFAULT_DAYS", 1)
+    allow_demo_auth_bypass: bool = _bool_env(
+        "ALLOW_DEMO_AUTH_BYPASS",
+        os.getenv("APP_ENV", "development").lower() == "development",
+    )
     admin_key: str = os.getenv("HINSIG_ADMIN_KEY", "hinsig-admin")
     ollama_base_url: str = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434")
     ollama_model: str = os.getenv("OLLAMA_MODEL", "qwen3:4b")

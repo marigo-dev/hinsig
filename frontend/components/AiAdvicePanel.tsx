@@ -15,6 +15,7 @@ import {
 import { useEffect, useState } from "react";
 import type { AiAdvice, AiPriceAdviceResponse, Dashboard } from "../lib/api";
 import { authHeaders } from "../lib/client-auth";
+import { readJsonResponse } from "../lib/http";
 import type { Locale } from "../lib/i18n";
 import { AiQuestionBox } from "./AiQuestionBox";
 
@@ -109,6 +110,34 @@ function actionLabel(action: string | undefined, t: ReturnType<typeof labels>) {
   return t.hold;
 }
 
+function fallbackAdvice(dashboard: Dashboard, locale: Locale): AiAdvice {
+  const recommendation = dashboard.recommendation;
+  const current = recommendation?.current_price ?? dashboard.stats.own_price;
+  const recommended = recommendation?.recommended_price;
+  let action: AiAdvice["action"] = "hold";
+  if (current && recommended && recommended > current * 1.05) action = "increase";
+  if (current && recommended && recommended < current * 0.95) action = "decrease";
+  if (!recommended) action = "wait_for_data";
+
+  return {
+    recommended_price: recommended,
+    action,
+    confidence: Math.min(recommendation?.confidence ?? 0.5, 0.65),
+    title: locale === "tr" ? "Hinsig AI fiyat tavsiyesi" : "Hinsig AI price recommendation",
+    summary:
+      locale === "tr"
+        ? "Tavsiye güncel otel, doluluk ve kaliteye göre düzeltilmiş piyasa verileriyle oluşturuldu."
+        : "The recommendation uses current hotel, occupancy and quality-adjusted market data.",
+    reasons: (recommendation?.factors ?? []).map(([reason]) => reason).slice(0, 4),
+    risks: (recommendation?.warnings ?? []).slice(0, 3),
+    next_steps: [
+      locale === "tr"
+        ? "Fiyatı yayınlamadan önce güncel doluluk ve rakip fiyatlarını kontrol edin."
+        : "Review current occupancy and competitor prices before publishing.",
+    ],
+  };
+}
+
 function AdviceList({ title, items, empty }: { title: string; items?: string[]; empty: string }) {
   return (
     <div className="panel">
@@ -139,7 +168,7 @@ export function AiAdvicePanel({ dashboard, locale }: { dashboard: Dashboard; loc
       setError(null);
       try {
         const res = await fetch(`${API_BASE}/ai/price-advice?language=${locale}`, { cache: "no-store", headers: authHeaders() });
-        const data = await res.json();
+        const data = await readJsonResponse<AiPriceAdviceResponse>(res);
         if (!res.ok) throw new Error(data.error ?? `API error ${res.status}`);
         if (!cancelled) setResponse(data);
       } catch (exc) {
@@ -155,11 +184,17 @@ export function AiAdvicePanel({ dashboard, locale }: { dashboard: Dashboard; loc
     };
   }, [locale]);
 
-  const advice: AiAdvice | undefined = response?.advice;
+  const advice: AiAdvice = response?.advice ?? dashboard.ai_recommendation ?? fallbackAdvice(dashboard, locale);
   const occupancy = dashboard.occupancy;
   const marketBasis = locale === "tr"
     ? `${dashboard.stats.comp_count ?? 0} rakip fiyatı, ${dashboard.stats.sold_out_count ?? 0} dolu otel`
     : `${dashboard.stats.comp_count ?? 0} competitor prices, ${dashboard.stats.sold_out_count ?? 0} sold-out hotels`;
+  const marketAverageBasis = locale === "tr"
+    ? `${dashboard.stats.comp_count ?? 0} rakip · Ham ortalama ${money(dashboard.stats.market_avg)}`
+    : `${dashboard.stats.comp_count ?? 0} competitors · Raw average ${money(dashboard.stats.market_avg)}`;
+  const qualityBasis = locale === "tr"
+    ? `Kalite emsali ${money(dashboard.stats.quality_adjusted_benchmark)}. Rakip fiyatları otel puanı farkına göre Ibis Styles seviyesine çevrilir; bu önerilen fiyat değildir.`
+    : `Quality benchmark ${money(dashboard.stats.quality_adjusted_benchmark)}. Competitor rates are converted to the Ibis Styles level using hotel scores; this is not the recommended price.`;
   const occupancyBasis = occupancy?.occupancy_pct !== null && occupancy?.occupancy_pct !== undefined
     ? `%${Math.round(occupancy.occupancy_pct)} · ADR ${money(occupancy.adr)}`
     : t.missingPms;
@@ -175,17 +210,17 @@ export function AiAdvicePanel({ dashboard, locale }: { dashboard: Dashboard; loc
         </div>
         <div>
           <div className="eyebrow">Hinsig AI</div>
-          <h2>{loading ? t.loadingTitle : advice?.title ?? t.failed}</h2>
+          <h2>{loading ? t.loadingTitle : advice.title}</h2>
           <p>
             {loading
               ? t.loadingBody
-              : advice?.summary ?? error ?? response?.error ?? t.noResponse}
+              : advice.summary || error || response?.error || t.noResponse}
           </p>
         </div>
         <div className="ai-price-box">
           <span>{t.aiPrice}</span>
-          <strong>{loading ? "..." : money(advice?.recommended_price)}</strong>
-          <em>{loading ? t.calculating : actionLabel(advice?.action, t)}</em>
+          <strong>{loading ? "..." : money(advice.recommended_price)}</strong>
+          <em>{loading ? t.calculating : actionLabel(advice.action, t)}</em>
         </div>
       </section>
 
@@ -193,10 +228,10 @@ export function AiAdvicePanel({ dashboard, locale }: { dashboard: Dashboard; loc
         <div className="metric-card">
           <div className="metric-top">
             <span>{t.aiAdvice}</span>
-            {loading ? <Loader2 size={20} className="spin" /> : <ActionIcon action={advice?.action} />}
+            {loading ? <Loader2 size={20} className="spin" /> : <ActionIcon action={advice.action} />}
           </div>
-          <div className="metric-value">{loading ? "..." : money(advice?.recommended_price)}</div>
-          <div className="metric-note">{loading ? t.hinsigWorking : actionLabel(advice?.action, t)}</div>
+          <div className="metric-value">{loading ? "..." : money(advice.recommended_price)}</div>
+          <div className="metric-note">{loading ? t.hinsigWorking : actionLabel(advice.action, t)}</div>
         </div>
         <div className="metric-card accent-amber">
           <div className="metric-label">{t.currentPrice}</div>
@@ -205,7 +240,7 @@ export function AiAdvicePanel({ dashboard, locale }: { dashboard: Dashboard; loc
         </div>
         <div className="metric-card accent-red">
           <div className="metric-label">{t.aiConfidence}</div>
-          <div className="metric-value">{advice ? `${Math.round(advice.confidence * 100)}%` : "-"}</div>
+          <div className="metric-value">{loading ? "-" : `${Math.round(advice.confidence * 100)}%`}</div>
           <div className="metric-note">{response?.source === "ollama" ? "Hinsig AI" : t.hinsigRules}</div>
         </div>
       </section>
@@ -221,7 +256,8 @@ export function AiAdvicePanel({ dashboard, locale }: { dashboard: Dashboard; loc
           <div className="ai-basis-item">
             <BarChart3 size={19} />
             <span>{t.marketData}</span>
-            <strong>{marketBasis}</strong>
+            <strong>{marketAverageBasis}</strong>
+            <small>{qualityBasis}</small>
           </div>
           <div className="ai-basis-item">
             <BedDouble size={19} />
@@ -244,9 +280,9 @@ export function AiAdvicePanel({ dashboard, locale }: { dashboard: Dashboard; loc
       <AiQuestionBox locale={locale} dateOfStay={dashboard.date} />
 
       <section className="section three-col">
-        <AdviceList title={t.reasons} items={advice?.reasons} empty={t.reasonEmpty} />
-        <AdviceList title={t.risks} items={advice?.risks} empty={t.riskEmpty} />
-        <AdviceList title={t.next} items={advice?.next_steps} empty={t.nextEmpty} />
+        <AdviceList title={t.reasons} items={advice.reasons} empty={t.reasonEmpty} />
+        <AdviceList title={t.risks} items={advice.risks} empty={t.riskEmpty} />
+        <AdviceList title={t.next} items={advice.next_steps} empty={t.nextEmpty} />
       </section>
     </>
   );

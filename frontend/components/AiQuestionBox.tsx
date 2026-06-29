@@ -3,6 +3,7 @@
 import { ArrowUp, Bot, Loader2, Sparkles, User } from "lucide-react";
 import { FormEvent, KeyboardEvent, useState } from "react";
 import { authHeaders } from "../lib/client-auth";
+import { readJsonResponse } from "../lib/http";
 import type { Locale } from "../lib/i18n";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "/api";
@@ -51,7 +52,7 @@ export function AiQuestionBox({ locale, dateOfStay }: { locale: Locale; dateOfSt
           })),
         }),
       });
-      const data = (await response.json()) as ExplainResponse;
+      const data = await readJsonResponse<ExplainResponse>(response);
       if (!response.ok || !data.answer) throw new Error(`HTTP ${response.status}`);
       setMessages((current) => [
         ...current,

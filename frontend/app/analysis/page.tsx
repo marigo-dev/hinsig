@@ -1,6 +1,7 @@
 import { Activity, AlertTriangle, CalendarDays, LineChart, TrendingUp } from "lucide-react";
 import { AppShell } from "../../components/AppShell";
 import { AiAdvicePanel } from "../../components/AiAdvicePanel";
+import { AiInsightsTabs } from "../../components/AiInsightsTabs";
 import { apiGet, type AnalysisSummary, type Dashboard } from "../../lib/api";
 import { copy } from "../../lib/i18n";
 import { getLocale } from "../../lib/i18n-server";
@@ -42,7 +43,8 @@ export default async function AnalysisPage() {
         <span className="badge soft">{t.ai.adviceBadge}</span>
       </div>
 
-      <AiAdvicePanel dashboard={dashboard} locale={locale} />
+      <AiInsightsTabs locale={locale}>
+        <AiAdvicePanel dashboard={dashboard} locale={locale} />
 
       {!data.ok ? (
         <section className="panel section">
@@ -185,6 +187,7 @@ export default async function AnalysisPage() {
           </section>
         </>
       ) : null}
+      </AiInsightsTabs>
     </AppShell>
   );
 }

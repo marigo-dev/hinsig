@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS hotels (
     city             VARCHAR(80)  DEFAULT 'Ankara',
     country          CHAR(2)      DEFAULT 'TR',
     star_rating      SMALLINT     CHECK (star_rating BETWEEN 1 AND 5),
+    quality_score    NUMERIC(4,1) CHECK (quality_score BETWEEN 1 AND 10),
     trivago_id       VARCHAR(60),
     trivago_slug     VARCHAR(250),
     is_own_property  BOOLEAN      DEFAULT FALSE,
@@ -39,6 +40,13 @@ CREATE TABLE IF NOT EXISTS hotels (
 
 CREATE INDEX IF NOT EXISTS idx_hotels_tenant ON hotels(tenant_id);
 CREATE INDEX IF NOT EXISTS idx_hotels_own    ON hotels(tenant_id, is_own_property);
+
+CREATE TABLE IF NOT EXISTS hotel_catalog_exclusions (
+    tenant_id   INTEGER     NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    hotel_name  TEXT        NOT NULL,
+    deleted_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (tenant_id, hotel_name)
+);
 
 -- ── COMPETITOR SETS ───────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS competitor_sets (

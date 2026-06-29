@@ -37,11 +37,11 @@ class ExplainPayload(BaseModel):
 
 @router.get("/price-advice")
 def get_ai_price_advice(
-    tenant_id: int = 1,
     date_of_stay: dt.date | None = None,
     language: str = "tr",
+    ctx: dict = Depends(auth_context),
 ) -> dict:
-    return ai_price_advice(tenant_id, date_of_stay, language)
+    return ai_price_advice(int(ctx["tenant_id"]), date_of_stay, language)
 
 
 @router.post("/explain")

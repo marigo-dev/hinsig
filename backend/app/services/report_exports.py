@@ -17,7 +17,7 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-from app.services.ai_pricing import ai_price_advice
+from app.services.ai_pricing import cached_or_fast_price_advice
 from app.services.analysis import analysis_summary
 from app.services.app_settings import get_app_settings
 from app.services.occupancy import occupancy_summary
@@ -27,14 +27,21 @@ BRAND = "13877c"
 DARK = "172033"
 SOFT = "e8f3f1"
 LINE = "d9e1e8"
+REPORT_TYPES = {
+    "executive": "Executive Summary",
+    "occupancy": "Occupancy & ADR",
+    "market": "Market Position",
+    "ai_action": "AI Action Plan",
+}
 
 
-def build_report_data(tenant_id: int, days: int) -> dict[str, Any]:
+def build_report_data(tenant_id: int, days: int, report_type: str = "executive") -> dict[str, Any]:
     period = max(7, min(int(days or 30), 90))
+    selected_type = report_type if report_type in REPORT_TYPES else "executive"
     settings = get_app_settings(tenant_id)
     occupancy = occupancy_summary(tenant_id, period)
     analysis = analysis_summary(tenant_id, period)
-    ai_result = ai_price_advice(tenant_id)
+    ai_result = cached_or_fast_price_advice(tenant_id)
     advice = ai_result.get("advice") or {}
 
     occupancy_by_date = {str(row.get("check_date")): row for row in occupancy.get("rows", [])}
@@ -61,6 +68,8 @@ def build_report_data(tenant_id: int, days: int) -> dict[str, Any]:
     return {
         "generated_at": dt.datetime.now().astimezone().isoformat(timespec="minutes"),
         "period_days": period,
+        "report_type": selected_type,
+        "report_title": REPORT_TYPES[selected_type],
         "hotel_name": settings.get("own_hotel_name") or settings.get("tenant_name") or "Hotel",
         "currency": settings.get("currency") or "TRY",
         "summary": {
@@ -78,11 +87,11 @@ def create_excel_report(data: dict[str, Any]) -> bytes:
     workbook = Workbook()
     summary_sheet = workbook.active
     summary_sheet.title = "Summary"
-    daily_sheet = workbook.create_sheet("Daily Performance")
-    ai_sheet = workbook.create_sheet("AI Insight")
+    daily_sheet = workbook.create_sheet(_daily_sheet_title(data["report_type"]))
+    ai_sheet = workbook.create_sheet("AI Action Plan")
 
     summary_sheet.merge_cells("A1:D1")
-    summary_sheet["A1"] = "Hinsig Revenue Performance Report"
+    summary_sheet["A1"] = f"Hinsig {data['report_title']} Report"
     summary_sheet["A1"].font = Font(size=20, bold=True, color="FFFFFF")
     summary_sheet["A1"].fill = PatternFill("solid", fgColor=DARK)
     summary_sheet["A1"].alignment = Alignment(vertical="center")
@@ -117,43 +126,24 @@ def create_excel_report(data: dict[str, Any]) -> bytes:
     summary_sheet.column_dimensions["A"].width = 31
     summary_sheet.column_dimensions["B"].width = 30
 
-    headers = [
-        "Date",
-        "Occupancy",
-        "OTB Rooms",
-        "Total Rooms",
-        "ADR",
-        "Own Price",
-        "Market Average",
-        "Market Minimum",
-        "Market Maximum",
-    ]
+    headers, keys = _report_columns(data["report_type"])
     daily_sheet.append(headers)
     for row in data["daily_rows"]:
-        daily_sheet.append(
-            [
-                _excel_date(row.get("date")),
-                _percent_value(row.get("occupancy_pct")),
-                row.get("otb"),
-                row.get("total_rooms"),
-                row.get("adr"),
-                row.get("own_price"),
-                row.get("market_avg"),
-                row.get("market_min"),
-                row.get("market_max"),
-            ]
-        )
+        daily_sheet.append([_excel_cell_value(key, row.get(key)) for key in keys])
     _style_table_header(daily_sheet, len(headers))
     daily_sheet.freeze_panes = "A2"
     daily_sheet.auto_filter.ref = daily_sheet.dimensions
     daily_sheet.column_dimensions["A"].width = 14
     for column in range(2, len(headers) + 1):
         daily_sheet.column_dimensions[get_column_letter(column)].width = 17
-    for row_index in range(2, daily_sheet.max_row + 1):
-        daily_sheet.cell(row_index, 1).number_format = "yyyy-mm-dd"
-        daily_sheet.cell(row_index, 2).number_format = "0.0%"
-        for column in range(5, 10):
-            daily_sheet.cell(row_index, column).number_format = '#,##0 "TL"'
+    for column, key in enumerate(keys, start=1):
+        for row_index in range(2, daily_sheet.max_row + 1):
+            if key == "date":
+                daily_sheet.cell(row_index, column).number_format = "yyyy-mm-dd"
+            elif key == "occupancy_pct":
+                daily_sheet.cell(row_index, column).number_format = "0.0%"
+            elif key in {"adr", "own_price", "market_avg", "market_min", "market_max"}:
+                daily_sheet.cell(row_index, column).number_format = '#,##0 "TL"'
 
     advice = data["ai_recommendation"]
     ai_rows = [
@@ -176,6 +166,10 @@ def create_excel_report(data: dict[str, Any]) -> bytes:
         ai_sheet.cell(row_index, 2).alignment = Alignment(wrap_text=True, vertical="top")
     ai_sheet["B2"].number_format = '#,##0 "TL"'
     ai_sheet["B4"].number_format = "0%"
+    if data["report_type"] not in {"executive", "ai_action"}:
+        workbook.remove(ai_sheet)
+    if data["report_type"] == "ai_action":
+        workbook.remove(daily_sheet)
 
     output = io.BytesIO()
     workbook.save(output)
@@ -221,11 +215,11 @@ def create_pdf_report(data: dict[str, Any]) -> bytes:
         rightMargin=14 * mm,
         topMargin=13 * mm,
         bottomMargin=15 * mm,
-        title="Hinsig Revenue Performance Report",
+        title=f"Hinsig {data['report_title']} Report",
         author="Hinsig",
     )
     story: list[Any] = [
-        Paragraph("Hinsig Revenue Performance Report", title_style),
+        Paragraph(f"Hinsig {data['report_title']} Report", title_style),
         Paragraph(
             f"{data['hotel_name']} | {data['period_days']} day view | Generated {data['generated_at']}",
             body_style,
@@ -247,52 +241,111 @@ def create_pdf_report(data: dict[str, Any]) -> bytes:
         colWidths=[62 * mm] * 4,
     )
     summary_table.setStyle(_pdf_table_style(font_name, bold_font_name, header=True))
-    story.extend([summary_table, Paragraph("Hinsig AI Recommendation", heading_style)])
+    story.append(summary_table)
 
     advice = data["ai_recommendation"]
-    advice_table = Table(
-        [
-            ["Recommended Price", "Action", "Confidence"],
+    if data["report_type"] in {"executive", "ai_action"}:
+        story.append(Paragraph("Hinsig AI Recommendation", heading_style))
+        advice_table = Table(
             [
-                _money(advice.get("recommended_price")),
-                str(advice.get("action") or "-").replace("_", " ").title(),
-                _pct(_confidence_pct(advice.get("confidence"))),
+                ["Recommended Price", "Action", "Confidence"],
+                [
+                    _money(advice.get("recommended_price")),
+                    str(advice.get("action") or "-").replace("_", " ").title(),
+                    _pct(_confidence_pct(advice.get("confidence"))),
+                ],
             ],
-        ],
-        colWidths=[82 * mm, 82 * mm, 82 * mm],
-    )
-    advice_table.setStyle(_pdf_table_style(font_name, bold_font_name, header=True))
-    story.append(advice_table)
-    if advice.get("summary"):
-        story.extend([Spacer(1, 2 * mm), Paragraph(str(advice["summary"]), body_style)])
-
-    story.append(Paragraph("Daily Performance", heading_style))
-    table_rows: list[list[Any]] = [
-        ["Date", "Occupancy", "OTB", "Rooms", "ADR", "Own Price", "Market Avg", "Market Min", "Market Max"]
-    ]
-    for row in data["daily_rows"]:
-        table_rows.append(
-            [
-                row.get("date") or "-",
-                _pct(row.get("occupancy_pct")),
-                _plain(row.get("otb")),
-                _plain(row.get("total_rooms")),
-                _money(row.get("adr")),
-                _money(row.get("own_price")),
-                _money(row.get("market_avg")),
-                _money(row.get("market_min")),
-                _money(row.get("market_max")),
-            ]
+            colWidths=[82 * mm, 82 * mm, 82 * mm],
         )
-    daily_table = Table(
-        table_rows,
-        repeatRows=1,
-        colWidths=[29 * mm, 25 * mm, 19 * mm, 20 * mm, 28 * mm, 31 * mm, 31 * mm, 31 * mm, 31 * mm],
-    )
-    daily_table.setStyle(_pdf_table_style(font_name, bold_font_name, header=True))
-    story.append(daily_table)
+        advice_table.setStyle(_pdf_table_style(font_name, bold_font_name, header=True))
+        story.append(advice_table)
+        if advice.get("summary"):
+            story.extend([Spacer(1, 2 * mm), Paragraph(str(advice["summary"]), body_style)])
+        for heading, values in (
+            ("Reasons", advice.get("reasons") or []),
+            ("Risks", advice.get("risks") or []),
+            ("Next Steps", advice.get("next_steps") or []),
+        ):
+            if values:
+                story.extend(
+                    [
+                        Paragraph(heading, heading_style),
+                        Paragraph("<br/>".join(f"• {value}" for value in values), body_style),
+                    ]
+                )
+
+    if data["report_type"] != "ai_action":
+        story.append(Paragraph(_daily_sheet_title(data["report_type"]), heading_style))
+        headers, keys = _report_columns(data["report_type"])
+        table_rows = [headers]
+        for row in data["daily_rows"]:
+            table_rows.append([_pdf_cell_value(key, row.get(key)) for key in keys])
+        column_width = 246 * mm / len(headers)
+        daily_table = Table(table_rows, repeatRows=1, colWidths=[column_width] * len(headers))
+        daily_table.setStyle(_pdf_table_style(font_name, bold_font_name, header=True))
+        story.append(daily_table)
     document.build(story, onFirstPage=_draw_pdf_footer, onLaterPages=_draw_pdf_footer)
     return output.getvalue()
+
+
+def _daily_sheet_title(report_type: str) -> str:
+    return {
+        "occupancy": "Occupancy & ADR",
+        "market": "Market Position",
+    }.get(report_type, "Daily Performance")
+
+
+def _report_columns(report_type: str) -> tuple[list[str], list[str]]:
+    if report_type == "occupancy":
+        return (
+            ["Date", "Occupancy", "OTB Rooms", "Total Rooms", "ADR"],
+            ["date", "occupancy_pct", "otb", "total_rooms", "adr"],
+        )
+    if report_type == "market":
+        return (
+            ["Date", "Own Price", "Market Average", "Market Minimum", "Market Maximum"],
+            ["date", "own_price", "market_avg", "market_min", "market_max"],
+        )
+    return (
+        [
+            "Date",
+            "Occupancy",
+            "OTB Rooms",
+            "Total Rooms",
+            "ADR",
+            "Own Price",
+            "Market Average",
+            "Market Minimum",
+            "Market Maximum",
+        ],
+        [
+            "date",
+            "occupancy_pct",
+            "otb",
+            "total_rooms",
+            "adr",
+            "own_price",
+            "market_avg",
+            "market_min",
+            "market_max",
+        ],
+    )
+
+
+def _excel_cell_value(key: str, value: Any) -> Any:
+    if key == "date":
+        return _excel_date(value)
+    if key == "occupancy_pct":
+        return _percent_value(value)
+    return value
+
+
+def _pdf_cell_value(key: str, value: Any) -> str:
+    if key == "occupancy_pct":
+        return _pct(value)
+    if key in {"adr", "own_price", "market_avg", "market_min", "market_max"}:
+        return _money(value)
+    return _plain(value)
 
 
 def _style_table_header(sheet, column_count: int) -> None:

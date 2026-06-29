@@ -69,21 +69,32 @@ def update_job(job_id: str, **changes: Any) -> dict[str, Any] | None:
     return get_job(job_id)
 
 
-def get_job(job_id: str) -> dict[str, Any] | None:
+def get_job(job_id: str, tenant_id: int | None = None) -> dict[str, Any] | None:
     ensure_saas_schema()
     cfg = db_config()
     db = legacy_module("db")
     conn = db.get_conn(cfg)
     cur = conn.cursor()
-    cur.execute(
-        """
-        SELECT id, tenant_id, job_type, status, message, completed, total,
-               current_hotel, date_of_stay, result, error, created_at, started_at, finished_at
-          FROM scrape_jobs
-         WHERE id=%s
-        """,
-        (job_id,),
-    )
+    if tenant_id is None:
+        cur.execute(
+            """
+            SELECT id, tenant_id, job_type, status, message, completed, total,
+                   current_hotel, date_of_stay, result, error, created_at, started_at, finished_at
+              FROM scrape_jobs
+             WHERE id=%s
+            """,
+            (job_id,),
+        )
+    else:
+        cur.execute(
+            """
+            SELECT id, tenant_id, job_type, status, message, completed, total,
+                   current_hotel, date_of_stay, result, error, created_at, started_at, finished_at
+              FROM scrape_jobs
+             WHERE id=%s AND tenant_id=%s
+            """,
+            (job_id, tenant_id),
+        )
     row = cur.fetchone()
     cur.close()
     conn.close()

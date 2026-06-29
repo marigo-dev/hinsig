@@ -5,6 +5,7 @@
 
 import datetime
 import re
+import statistics
 
 try:
     import psycopg2.extras
@@ -13,6 +14,25 @@ except ImportError:
     PSYCOPG2_OK = False
 
 import db
+
+
+def quality_score(value=None, star_rating=None) -> float:
+    """Return a bounded 1-10 competitive quality score."""
+    try:
+        score = float(value) if value is not None else float(star_rating or 0) * 2
+    except (TypeError, ValueError):
+        score = 5.0
+    return min(10.0, max(1.0, score or 5.0))
+
+
+def quality_adjusted_price(price, own_score, competitor_score) -> float:
+    """Convert a competitor rate to the own hotel's comparable price level."""
+    return float(price) * quality_score(own_score) / quality_score(competitor_score)
+
+
+def quality_adjusted_benchmark(prices) -> float:
+    """Use a robust center so one premium outlier cannot drive the recommendation."""
+    return float(statistics.median(float(price) for price in prices))
 
 
 def _price_from_text(value) -> "float | None":
@@ -65,12 +85,12 @@ def compset_table(cfg: dict, own_hotel_id: int,
 
         # CompSet + kendi otel
         cur.execute("""
-            SELECT h.id, h.name, h.is_own_property
+            SELECT h.id, h.name, h.is_own_property, h.star_rating, h.quality_score
               FROM competitor_sets cs
               JOIN hotels h ON h.id = cs.competitor_id
              WHERE cs.own_hotel_id = %s
              UNION
-            SELECT id, name, TRUE FROM hotels WHERE id = %s
+            SELECT id, name, TRUE, star_rating, quality_score FROM hotels WHERE id = %s
         """, (own_hotel_id, own_hotel_id))
         hotels = {r["id"]: dict(r) for r in cur.fetchall()}
 
@@ -120,6 +140,8 @@ def compset_table(cfg: dict, own_hotel_id: int,
                 "hotel_id":   hid,
                 "hotel_name": hinfo["name"],
                 "is_own":     hinfo["is_own_property"],
+                "star_rating": hinfo["star_rating"],
+                "quality_score": quality_score(hinfo["quality_score"], hinfo["star_rating"]),
                 "prices":     {str(d): h_prices.get(d, {}) for d in dates},
                 "avg_price":  round(sum(price_vals) / len(price_vals)) if price_vals else None,
             })
@@ -149,10 +171,19 @@ def market_stats(cfg: dict, own_hotel_id: int,
     try:
         conn = db.get_conn(cfg)
         cur  = conn.cursor()
+        cur.execute(
+            "SELECT quality_score, star_rating FROM hotels WHERE tenant_id=%s AND id=%s",
+            (tenant_id, own_hotel_id),
+        )
+        own_quality_row = cur.fetchone()
+        own_quality = quality_score(
+            own_quality_row[0] if own_quality_row else None,
+            own_quality_row[1] if own_quality_row else None,
+        )
 
         # Her (otel, tarih) için en güncel kaydı al — session bağımsız
         cur.execute("""
-            SELECT h.id, h.name, h.is_own_property,
+            SELECT h.id, h.name, h.is_own_property, h.star_rating, h.quality_score,
                    p.price, p.availability,
                    COALESCE(p.scrape_status, 'OK') AS scrape_status
               FROM (
@@ -181,10 +212,12 @@ def market_stats(cfg: dict, own_hotel_id: int,
 
         own_price   = None
         comp_prices = []
+        adjusted_prices = []
+        quality_comparisons = []
         sold_out    = 0
         total_comps = 0
 
-        for hid, hname, is_own, price, avail, scrape_status in rows:
+        for hid, hname, is_own, star_rating, hotel_quality, price, avail, scrape_status in rows:
             if is_own:
                 if scrape_status in ("OK", "LOW_AVAIL"):
                     own_price = float(price) if price else None
@@ -194,7 +227,18 @@ def market_stats(cfg: dict, own_hotel_id: int,
                     sold_out += 1
                 # Sadece güvenilir snapshot'lardan fiyat al
                 if scrape_status in ("OK", "LOW_AVAIL") and price:
-                    comp_prices.append(float(price))
+                    raw_price = float(price)
+                    competitor_quality = quality_score(hotel_quality, star_rating)
+                    adjusted_price = quality_adjusted_price(raw_price, own_quality, competitor_quality)
+                    comp_prices.append(raw_price)
+                    adjusted_prices.append(adjusted_price)
+                    quality_comparisons.append({
+                        "hotel_id": hid,
+                        "hotel_name": hname,
+                        "raw_price": round(raw_price),
+                        "quality_score": competitor_quality,
+                        "comparable_price": round(adjusted_price),
+                    })
 
         if not comp_prices:
             return {}
@@ -202,6 +246,8 @@ def market_stats(cfg: dict, own_hotel_id: int,
         avg = sum(comp_prices) / len(comp_prices)
         mn  = min(comp_prices)
         mx  = max(comp_prices)
+        adjusted_avg = sum(adjusted_prices) / len(adjusted_prices)
+        adjusted_benchmark = quality_adjusted_benchmark(adjusted_prices)
 
         # Pozisyon yüzdesi: kaçıncı en ucuz
         position_pct = None
@@ -213,6 +259,12 @@ def market_stats(cfg: dict, own_hotel_id: int,
             "market_avg":       round(avg),
             "market_min":       round(mn),
             "market_max":       round(mx),
+            "quality_adjusted_avg": round(adjusted_avg),
+            "quality_adjusted_benchmark": round(adjusted_benchmark),
+            "quality_adjusted_min": round(min(adjusted_prices)),
+            "quality_adjusted_max": round(max(adjusted_prices)),
+            "own_quality_score": own_quality,
+            "quality_comparisons": quality_comparisons,
             "own_price":        round(own_price) if own_price else None,
             "position_pct":     position_pct,
             "sold_out_count":   sold_out,

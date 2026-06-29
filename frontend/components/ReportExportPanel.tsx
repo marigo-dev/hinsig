@@ -1,51 +1,89 @@
 "use client";
 
-import { Download, FileSpreadsheet, FileText, Loader2, Printer } from "lucide-react";
+import { FileSpreadsheet, FileText, Printer } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { authHeaders } from "../lib/client-auth";
 import type { Locale } from "../lib/i18n";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "/api";
+type ReportType = "executive" | "occupancy" | "market" | "ai_action";
 
-export function ReportExportPanel({ locale, initialDays }: { locale: Locale; initialDays: number }) {
+const REPORT_OPTIONS: Array<{ value: ReportType; en: string; tr: string; enCopy: string; trCopy: string }> = [
+  {
+    value: "executive",
+    en: "Executive Summary",
+    tr: "Yönetici Özeti",
+    enCopy: "Core KPIs, market position and the current AI recommendation.",
+    trCopy: "Temel KPI'lar, piyasa konumu ve güncel AI önerisi.",
+  },
+  {
+    value: "occupancy",
+    en: "Occupancy & ADR",
+    tr: "Doluluk ve ADR",
+    enCopy: "Daily occupancy, OTB rooms, capacity and ADR.",
+    trCopy: "Günlük doluluk, OTB oda, kapasite ve ADR.",
+  },
+  {
+    value: "market",
+    en: "Market Position",
+    tr: "Piyasa Konumu",
+    enCopy: "Own rate versus market average, minimum and maximum.",
+    trCopy: "Kendi fiyatımız ile piyasa ortalama, minimum ve maksimumu.",
+  },
+  {
+    value: "ai_action",
+    en: "AI Action Plan",
+    tr: "AI Aksiyon Planı",
+    enCopy: "Recommended price, reasons, risks and next steps.",
+    trCopy: "Önerilen fiyat, gerekçeler, riskler ve sonraki adımlar.",
+  },
+];
+
+export function ReportExportPanel({
+  locale,
+  initialDays,
+  initialType,
+}: {
+  locale: Locale;
+  initialDays: number;
+  initialType: ReportType;
+}) {
   const router = useRouter();
   const tr = locale === "tr";
   const [days, setDays] = useState(initialDays);
-  const [loading, setLoading] = useState<"pdf" | "xlsx" | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [reportType, setReportType] = useState<ReportType>(initialType);
 
   function changePeriod(value: number) {
     setDays(value);
-    router.push(`/reports?days=${value}`);
+    router.push(`/reports?days=${value}&type=${reportType}`);
   }
 
-  async function download(format: "pdf" | "xlsx") {
-    setLoading(format);
-    setError(null);
-    try {
-      const response = await fetch(`${API_BASE}/reports/export?format=${format}&days=${days}`, {
-        headers: authHeaders(),
-      });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const blob = await response.blob();
-      const disposition = response.headers.get("Content-Disposition") ?? "";
-      const filename = disposition.match(/filename="([^"]+)"/)?.[1] ?? `hinsig-report.${format}`;
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = filename;
-      anchor.click();
-      URL.revokeObjectURL(url);
-    } catch {
-      setError(tr ? "Rapor oluşturulamadı." : "The report could not be generated.");
-    } finally {
-      setLoading(null);
-    }
+  function changeType(value: ReportType) {
+    setReportType(value);
+    router.push(`/reports?days=${days}&type=${value}`);
+  }
+
+  function exportUrl(format: "pdf" | "xlsx") {
+    return `${API_BASE}/reports/export?format=${format}&days=${days}&report_type=${reportType}`;
   }
 
   return (
     <div className="report-export-panel no-print">
+      <label className="report-period report-type">
+        <span>{tr ? "Rapor türü" : "Report type"}</span>
+        <select value={reportType} onChange={(event) => changeType(event.target.value as ReportType)}>
+          {REPORT_OPTIONS.map((option) => (
+            <option key={option.value} value={option.value}>
+              {tr ? option.tr : option.en}
+            </option>
+          ))}
+        </select>
+        <small>
+          {tr
+            ? REPORT_OPTIONS.find((option) => option.value === reportType)?.trCopy
+            : REPORT_OPTIONS.find((option) => option.value === reportType)?.enCopy}
+        </small>
+      </label>
       <label className="report-period">
         <span>{tr ? "Rapor dönemi" : "Report period"}</span>
         <select value={days} onChange={(event) => changePeriod(Number(event.target.value))}>
@@ -56,24 +94,23 @@ export function ReportExportPanel({ locale, initialDays }: { locale: Locale; ini
         </select>
       </label>
       <div className="report-actions">
-        <button className="button secondary" type="button" onClick={() => download("xlsx")} disabled={loading !== null}>
-          {loading === "xlsx" ? <Loader2 size={17} className="spin" /> : <FileSpreadsheet size={17} />}
+        <a className="button secondary" href={exportUrl("xlsx")} download>
+          <FileSpreadsheet size={17} />
           Excel
-        </button>
-        <button className="button" type="button" onClick={() => download("pdf")} disabled={loading !== null}>
-          {loading === "pdf" ? <Loader2 size={17} className="spin" /> : <FileText size={17} />}
+        </a>
+        <a className="button" href={exportUrl("pdf")} download>
+          <FileText size={17} />
           PDF
-        </button>
-        <button className="icon-button report-print" type="button" onClick={() => window.print()} title={tr ? "Yazdır" : "Print"}>
+        </a>
+        <button
+          className="icon-button report-print"
+          type="button"
+          onClick={() => window.print()}
+          title={tr ? "Yazdır" : "Print"}
+        >
           <Printer size={18} />
         </button>
       </div>
-      {error ? <span className="status-text error">{error}</span> : null}
-      {loading ? (
-        <span className="status-text">
-          <Download size={14} /> {tr ? "Rapor hazırlanıyor..." : "Preparing report..."}
-        </span>
-      ) : null}
     </div>
   );
 }

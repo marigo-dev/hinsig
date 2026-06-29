@@ -20,15 +20,15 @@ ANKARA_HOTEL_CATALOG = [
     {"name": "Point Hotel Ankara", "star_rating": 5},
     {"name": "Meyra Palace", "star_rating": 5},
     {"name": "Bilkent Hotel and Conference Center", "star_rating": 5},
-    {"name": "Anemon Ankara", "star_rating": 4},
+    {"name": "Anemon Kent Ankara", "star_rating": 4},
     {"name": "Holiday Inn Ankara Cukurambar", "star_rating": 5},
     {"name": "Downtown Ankara Hotel", "star_rating": 5},
     {"name": "Radisson Blu Hotel Ankara", "star_rating": 4},
     {"name": "Occidental Ankara", "star_rating": 4},
-    {"name": "Holiday Inn Ankara Kavaklidere", "star_rating": 4},
+    {"name": "Holiday Inn Kavaklıdere", "star_rating": 4},
     {"name": "Demora Hotel Ankara", "star_rating": 4},
-    {"name": "The Wings Hotels Neva Palas", "star_rating": 4},
-    {"name": "Mercure Ankara Kizilay", "star_rating": 4},
+    {"name": "The Wings / Neva Palas", "star_rating": 4},
+    {"name": "Mercure Kızılay", "star_rating": 4},
     {"name": "Hotel Ickale", "star_rating": 5},
     {"name": "Ankara Plaza Hotel", "star_rating": 4},
     {"name": "Class Hotel Ankara", "star_rating": 4},
@@ -57,6 +57,13 @@ ANKARA_HOTEL_CATALOG = [
     {"name": "Mina 1 Hotel", "star_rating": 2},
 ]
 
+HOTEL_NAME_ALIASES = {
+    "Anemon Ankara": "Anemon Kent Ankara",
+    "Holiday Inn Ankara Kavaklidere": "Holiday Inn Kavaklıdere",
+    "Mercure Ankara Kizilay": "Mercure Kızılay",
+    "The Wings Hotels Neva Palas": "The Wings / Neva Palas",
+}
+
 
 def default_hotels() -> list[dict]:
     legacy = legacy_module("hinsig_revize")
@@ -81,8 +88,9 @@ def init_database() -> dict:
 def _catalog_seed_rows() -> list[dict]:
     rows: dict[str, dict] = {}
     for hotel in ANKARA_HOTEL_CATALOG:
-        rows[hotel["name"].casefold()] = {
-            "name": hotel["name"],
+        name = HOTEL_NAME_ALIASES.get(hotel["name"], hotel["name"])
+        rows[name.casefold()] = {
+            "name": name,
             "city": "Ankara",
             "country": "TR",
             "star_rating": hotel.get("star_rating"),
@@ -92,10 +100,11 @@ def _catalog_seed_rows() -> list[dict]:
         }
 
     for hotel in default_hotels():
-        key = hotel["name"].casefold()
+        name = HOTEL_NAME_ALIASES.get(hotel["name"], hotel["name"])
+        key = name.casefold()
         rows[key] = {
             **rows.get(key, {}),
-            "name": hotel["name"],
+            "name": name,
             "city": "Ankara",
             "country": "TR",
             "star_rating": rows.get(key, {}).get("star_rating"),
@@ -106,6 +115,104 @@ def _catalog_seed_rows() -> list[dict]:
     return sorted(rows.values(), key=lambda item: (not item["is_own_property"], item["name"].casefold()))
 
 
+def _merge_hotel_record(cur, tenant_id: int, duplicate_name: str, canonical_name: str) -> bool:
+    cur.execute(
+        """
+        SELECT id, trivago_id, trivago_slug, star_rating, quality_score,
+               is_own_property, active
+          FROM hotels
+         WHERE tenant_id=%s AND name=%s
+        """,
+        (tenant_id, canonical_name),
+    )
+    canonical = cur.fetchone()
+    cur.execute(
+        """
+        SELECT id, trivago_id, trivago_slug, star_rating, quality_score,
+               is_own_property, active
+          FROM hotels
+         WHERE tenant_id=%s AND name=%s
+        """,
+        (tenant_id, duplicate_name),
+    )
+    duplicate = cur.fetchone()
+    if not canonical or not duplicate or canonical[0] == duplicate[0]:
+        return False
+
+    canonical_id = int(canonical[0])
+    duplicate_id = int(duplicate[0])
+    cur.execute(
+        """
+        UPDATE hotels
+           SET trivago_id=COALESCE(NULLIF(trivago_id, ''), %s),
+               trivago_slug=COALESCE(NULLIF(trivago_slug, ''), %s),
+               star_rating=COALESCE(star_rating, %s),
+               quality_score=COALESCE(quality_score, %s),
+               is_own_property=is_own_property OR %s,
+               active=active OR %s
+         WHERE tenant_id=%s AND id=%s
+        """,
+        (
+            duplicate[1],
+            duplicate[2],
+            duplicate[3],
+            duplicate[4],
+            bool(duplicate[5]),
+            bool(duplicate[6]),
+            tenant_id,
+            canonical_id,
+        ),
+    )
+
+    cur.execute(
+        """
+        SELECT own_hotel_id, competitor_id, weight
+          FROM competitor_sets
+         WHERE tenant_id=%s
+           AND (own_hotel_id=%s OR competitor_id=%s)
+        """,
+        (tenant_id, duplicate_id, duplicate_id),
+    )
+    competitor_rows = cur.fetchall()
+    for own_hotel_id, competitor_id, weight in competitor_rows:
+        new_own_id = canonical_id if own_hotel_id == duplicate_id else own_hotel_id
+        new_competitor_id = canonical_id if competitor_id == duplicate_id else competitor_id
+        if new_own_id == new_competitor_id:
+            continue
+        cur.execute(
+            """
+            INSERT INTO competitor_sets (tenant_id, own_hotel_id, competitor_id, weight)
+            VALUES (%s, %s, %s, %s)
+            ON CONFLICT (own_hotel_id, competitor_id)
+            DO UPDATE SET weight=GREATEST(competitor_sets.weight, EXCLUDED.weight)
+            """,
+            (tenant_id, new_own_id, new_competitor_id, weight),
+        )
+    cur.execute(
+        """
+        DELETE FROM competitor_sets
+         WHERE tenant_id=%s
+           AND (own_hotel_id=%s OR competitor_id=%s)
+        """,
+        (tenant_id, duplicate_id, duplicate_id),
+    )
+
+    for table in ("price_snapshots", "price_recommendations", "alerts"):
+        cur.execute(
+            f"UPDATE {table} SET hotel_id=%s WHERE hotel_id=%s",
+            (canonical_id, duplicate_id),
+        )
+    cur.execute("DELETE FROM hotels WHERE tenant_id=%s AND id=%s", (tenant_id, duplicate_id))
+    return True
+
+
+def _merge_catalog_aliases(cur, tenant_id: int) -> int:
+    return sum(
+        _merge_hotel_record(cur, tenant_id, duplicate_name, canonical_name)
+        for duplicate_name, canonical_name in HOTEL_NAME_ALIASES.items()
+    )
+
+
 def ensure_ankara_catalog(tenant_id: int | None = None) -> dict:
     legacy_db = legacy_module("db")
     cfg = db_config()
@@ -114,8 +221,32 @@ def ensure_ankara_catalog(tenant_id: int | None = None) -> dict:
     try:
         conn = legacy_db.get_conn(cfg)
         cur = conn.cursor()
+        cur.execute(
+            """
+            ALTER TABLE hotels
+            ADD COLUMN IF NOT EXISTS quality_score NUMERIC(4,1)
+            CHECK (quality_score BETWEEN 1 AND 10)
+            """
+        )
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS hotel_catalog_exclusions (
+                tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+                hotel_name TEXT NOT NULL,
+                deleted_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                PRIMARY KEY (tenant_id, hotel_name)
+            )
+            """
+        )
+        cur.execute(
+            "SELECT hotel_name FROM hotel_catalog_exclusions WHERE tenant_id=%s",
+            (tid,),
+        )
+        excluded_names = {row[0].casefold() for row in cur.fetchall()}
         count = 0
         for hotel in _catalog_seed_rows():
+            if hotel["name"].casefold() in excluded_names:
+                continue
             cur.execute(
                 """
                 INSERT INTO hotels (
@@ -143,10 +274,19 @@ def ensure_ankara_catalog(tenant_id: int | None = None) -> dict:
                 ),
             )
             count += 1
+        cur.execute(
+            """
+            UPDATE hotels
+               SET quality_score=LEAST(10, GREATEST(1, COALESCE(star_rating * 2, 5)))
+             WHERE tenant_id=%s AND quality_score IS NULL
+            """,
+            (tid,),
+        )
+        merged_count = _merge_catalog_aliases(cur, tid)
         conn.commit()
         cur.close()
         conn.close()
-        return {"ok": True, "tenant_id": tid, "count": count}
+        return {"ok": True, "tenant_id": tid, "count": count, "merged_count": merged_count}
     except Exception as exc:
         return {"ok": False, "tenant_id": tid, "error": str(exc)}
 
@@ -177,7 +317,7 @@ def hotel_catalog(tenant_id: int | None = None, include_inactive: bool = False) 
 
         cur.execute(
             """
-            SELECT h.id, h.name, h.city, h.country, h.star_rating,
+            SELECT h.id, h.name, h.city, h.country, h.star_rating, h.quality_score,
                    COALESCE(h.trivago_id, '') AS trivago_id,
                    COALESCE(h.trivago_slug, '') AS trivago_slug,
                    h.is_own_property,
@@ -196,8 +336,8 @@ def hotel_catalog(tenant_id: int | None = None, include_inactive: bool = False) 
         )
         items = []
         for row in cur.fetchall():
-            trivago_id = row[5] or ""
-            trivago_slug = row[6] or ""
+            trivago_id = row[6] or ""
+            trivago_slug = row[7] or ""
             items.append(
                 {
                     "id": row[0],
@@ -205,11 +345,12 @@ def hotel_catalog(tenant_id: int | None = None, include_inactive: bool = False) 
                     "city": row[2],
                     "country": row[3],
                     "star_rating": row[4],
+                    "quality_score": float(row[5]) if row[5] is not None else None,
                     "trivago_id": trivago_id,
                     "trivago_slug": trivago_slug,
-                    "is_own_property": bool(row[7]),
-                    "selected": bool(row[8]),
-                    "active": bool(row[9]),
+                    "is_own_property": bool(row[8]),
+                    "selected": bool(row[9]),
+                    "active": bool(row[10]),
                     "trackable": bool(trivago_id and trivago_slug),
                 }
             )
@@ -296,6 +437,7 @@ def update_hotel_mapping(
     *,
     name: str,
     star_rating: int | None,
+    quality_score: float | None,
     trivago_id: str,
     trivago_slug: str,
     active: bool = True,
@@ -312,6 +454,7 @@ def update_hotel_mapping(
     clean_id = trivago_id.strip()
     clean_slug = trivago_slug.strip()
     clean_star = star_rating if star_rating and 1 <= star_rating <= 5 else None
+    clean_quality = quality_score if quality_score and 1 <= quality_score <= 10 else None
 
     if not clean_name:
         return {"ok": False, "tenant_id": tid, "error": "Hotel name is required"}
@@ -324,13 +467,14 @@ def update_hotel_mapping(
             UPDATE hotels
                SET name=%s,
                    star_rating=%s,
+                   quality_score=COALESCE(%s, quality_score),
                    trivago_id=%s,
                    trivago_slug=%s,
-                   active=%s
-             WHERE tenant_id=%s AND id=%s AND is_own_property=FALSE
+                   active=CASE WHEN is_own_property THEN TRUE ELSE %s END
+             WHERE tenant_id=%s AND id=%s
              RETURNING id
             """,
-            (clean_name, clean_star, clean_id, clean_slug, active, tid, hotel_id),
+            (clean_name, clean_star, clean_quality, clean_id, clean_slug, active, tid, hotel_id),
         )
         row = cur.fetchone()
         if not row:
@@ -347,6 +491,7 @@ def create_hotel(
     *,
     name: str,
     star_rating: int | None = None,
+    quality_score: float | None = None,
     trivago_id: str = "",
     trivago_slug: str = "",
     tenant_id: int | None = None,
@@ -362,6 +507,11 @@ def create_hotel(
     clean_id = trivago_id.strip()
     clean_slug = trivago_slug.strip()
     clean_star = star_rating if star_rating and 1 <= star_rating <= 5 else None
+    clean_quality = (
+        quality_score
+        if quality_score and 1 <= quality_score <= 10
+        else float(clean_star * 2) if clean_star else 5.0
+    )
 
     if not clean_name:
         return {"ok": False, "tenant_id": tid, "error": "Hotel name is required"}
@@ -370,20 +520,25 @@ def create_hotel(
         conn = legacy_db.get_conn(cfg)
         cur = conn.cursor()
         cur.execute(
+            "DELETE FROM hotel_catalog_exclusions WHERE tenant_id=%s AND lower(hotel_name)=lower(%s)",
+            (tid, clean_name),
+        )
+        cur.execute(
             """
             INSERT INTO hotels (
-                tenant_id, name, city, country, star_rating,
+                tenant_id, name, city, country, star_rating, quality_score,
                 trivago_id, trivago_slug, is_own_property, active
             )
-            VALUES (%s, %s, 'Ankara', 'TR', %s, %s, %s, FALSE, TRUE)
+            VALUES (%s, %s, 'Ankara', 'TR', %s, %s, %s, %s, FALSE, TRUE)
             ON CONFLICT (tenant_id, name) DO UPDATE
                 SET star_rating=EXCLUDED.star_rating,
+                    quality_score=EXCLUDED.quality_score,
                     trivago_id=EXCLUDED.trivago_id,
                     trivago_slug=EXCLUDED.trivago_slug,
                     active=TRUE
             RETURNING id
             """,
-            (tid, clean_name, clean_star, clean_id, clean_slug),
+            (tid, clean_name, clean_star, clean_quality, clean_id, clean_slug),
         )
         hotel_id = cur.fetchone()[0]
         conn.commit()
@@ -391,6 +546,80 @@ def create_hotel(
         conn.close()
         return {"ok": True, "tenant_id": tid, "hotel_id": hotel_id}
     except Exception as exc:
+        return {"ok": False, "tenant_id": tid, "error": str(exc)}
+
+
+def delete_hotel(hotel_id: int, tenant_id: int | None = None) -> dict:
+    ensure_result = ensure_ankara_catalog(tenant_id)
+    if not ensure_result.get("ok"):
+        return ensure_result
+
+    legacy_db = legacy_module("db")
+    cfg = db_config()
+    tid = ensure_result["tenant_id"]
+    conn = None
+    cur = None
+
+    try:
+        conn = legacy_db.get_conn(cfg)
+        cur = conn.cursor()
+        cur.execute(
+            """
+            SELECT name
+              FROM hotels
+             WHERE tenant_id=%s AND id=%s AND is_own_property=FALSE
+             FOR UPDATE
+            """,
+            (tid, hotel_id),
+        )
+        row = cur.fetchone()
+        if not row:
+            raise RuntimeError("Hotel could not be deleted")
+
+        hotel_name = row[0]
+        cur.execute(
+            """
+            INSERT INTO hotel_catalog_exclusions (tenant_id, hotel_name)
+            VALUES (%s, %s)
+            ON CONFLICT (tenant_id, hotel_name)
+            DO UPDATE SET deleted_at=NOW()
+            """,
+            (tid, hotel_name),
+        )
+
+        deleted_counts: dict[str, int] = {}
+        cur.execute(
+            "DELETE FROM competitor_sets WHERE tenant_id=%s AND (own_hotel_id=%s OR competitor_id=%s)",
+            (tid, hotel_id, hotel_id),
+        )
+        deleted_counts["competitor_sets"] = cur.rowcount
+        for table in ("price_snapshots", "price_recommendations", "alerts"):
+            cur.execute(f"DELETE FROM {table} WHERE hotel_id=%s", (hotel_id,))
+            deleted_counts[table] = cur.rowcount
+        cur.execute(
+            "DELETE FROM hotels WHERE tenant_id=%s AND id=%s AND is_own_property=FALSE",
+            (tid, hotel_id),
+        )
+        if cur.rowcount != 1:
+            raise RuntimeError("Hotel could not be deleted")
+
+        conn.commit()
+        cur.close()
+        conn.close()
+        return {
+            "ok": True,
+            "tenant_id": tid,
+            "hotel_id": hotel_id,
+            "hotel_name": hotel_name,
+            "deleted": deleted_counts,
+        }
+    except Exception as exc:
+        if conn:
+            conn.rollback()
+        if cur:
+            cur.close()
+        if conn:
+            conn.close()
         return {"ok": False, "tenant_id": tid, "error": str(exc)}
 
 

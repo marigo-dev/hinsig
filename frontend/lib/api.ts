@@ -43,6 +43,9 @@ export type Dashboard = {
     market_avg?: number;
     market_min?: number;
     market_max?: number;
+    quality_adjusted_avg?: number;
+    quality_adjusted_benchmark?: number;
+    own_quality_score?: number;
     comp_count?: number;
     sold_out_count?: number;
     position_pct?: number | null;
@@ -143,6 +146,7 @@ export type HotelCatalogItem = {
   city: string;
   country: string;
   star_rating?: number | null;
+  quality_score?: number | null;
   trivago_id: string;
   trivago_slug: string;
   is_own_property: boolean;
