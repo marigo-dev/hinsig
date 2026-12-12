@@ -31,14 +31,14 @@ class ChatHistoryItem(BaseModel):
 class ExplainPayload(BaseModel):
     question: str = Field(min_length=3, max_length=500)
     date_of_stay: dt.date | None = None
-    language: str = "tr"
+    language: str = "en"
     history: list[ChatHistoryItem] = Field(default_factory=list)
 
 
 @router.get("/price-advice")
 def get_ai_price_advice(
     date_of_stay: dt.date | None = None,
-    language: str = "tr",
+    language: str = "en",
     ctx: dict = Depends(auth_context),
 ) -> dict:
     return ai_price_advice(int(ctx["tenant_id"]), date_of_stay, language)

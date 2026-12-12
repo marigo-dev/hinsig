@@ -6,12 +6,12 @@ import { getLocale } from "../../lib/i18n-server";
 
 function pct(value?: number | null) {
   if (value === null || value === undefined) return "-";
-  return `%${Math.round(value)}`;
+  return `${Math.round(value)}%`;
 }
 
 function money(value?: number | null) {
   if (!value) return "-";
-  return `${Math.round(value).toLocaleString("tr-TR")} TL`;
+  return `${Math.round(value).toLocaleString("en-US")} TL`;
 }
 
 export default async function OccupancyPage() {

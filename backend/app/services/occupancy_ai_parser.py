@@ -103,12 +103,12 @@ def normalize_ai_rows(value: Any, *, total_rooms: int = 119) -> tuple[list[dict[
 
     for item in value:
         if not isinstance(item, dict):
-            skipped.append("Satir obje degil.")
+            skipped.append("The row is not an object.")
             continue
         try:
             check_date = _parse_date(item.get("check_date"))
             if not check_date:
-                skipped.append(f"Tarih okunamadi: {item}")
+                skipped.append(f"Invalid date: {item}")
                 continue
 
             occ_pct = _safe_float(item.get("occ_pct"))
@@ -128,7 +128,7 @@ def normalize_ai_rows(value: Any, *, total_rooms: int = 119) -> tuple[list[dict[
                 adr = round(otb_revenue / otb_rooms, 2)
 
             if otb_rooms is None or occ_pct is None:
-                skipped.append(f"Eksik doluluk/OTB: {item}")
+                skipped.append(f"Missing occupancy or on-the-books rooms: {item}")
                 continue
             if check_date in seen:
                 continue

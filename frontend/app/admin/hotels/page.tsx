@@ -11,14 +11,14 @@ export default async function AdminHotelsPage() {
     <AppShell locale={locale}>
       <div className="topbar">
         <div className="title">
-          <h1>Admin Otel Esleme</h1>
-          <p>Trivago ID ve slug bilgileri burada yonetilir</p>
+          <h1>Hotel Mappings</h1>
+          <p>Manage Trivago IDs and slugs.</p>
         </div>
       </div>
 
       {!data.ok && (
         <section className="panel">
-          <p className="status-text error">{data.error ?? "Otel katalogu yuklenemedi."}</p>
+          <p className="status-text error">{data.error ?? "The hotel catalog could not be loaded."}</p>
         </section>
       )}
 

@@ -17,7 +17,7 @@ def _run_scrape_job(job_id: str, tenant_id: int, date_of_stay: dt.date | None) -
     update_job(
         job_id,
         status="running",
-        message="Fiyat cekme basladi.",
+        message="Price scan started.",
         started_at=dt.datetime.now(dt.UTC),
     )
 
@@ -31,7 +31,7 @@ def _run_scrape_job(job_id: str, tenant_id: int, date_of_stay: dt.date | None) -
         finish_job(
             job_id,
             "success",
-            "Fiyat cekme tamamlandi.",
+            "Price scan completed.",
             completed=len(result.get("results") or []),
             total=len(result.get("results") or []),
             result={
@@ -45,8 +45,8 @@ def _run_scrape_job(job_id: str, tenant_id: int, date_of_stay: dt.date | None) -
         finish_job(
             job_id,
             "error",
-            "Fiyat cekme hata ile durdu.",
-            error=result.get("error") or "Bilinmeyen hata",
+            "Price scan failed.",
+            error=result.get("error") or "Unknown error",
             result={"session_id": result.get("session_id")},
         )
 
@@ -61,7 +61,7 @@ def _run_future_scrape_job(
     update_job(
         job_id,
         status="running",
-        message="Gelecek fiyat cekme basladi.",
+        message="Future price scan started.",
         started_at=dt.datetime.now(dt.UTC),
     )
 
@@ -82,7 +82,7 @@ def _run_future_scrape_job(
         finish_job(
             job_id,
             "success",
-            "Gelecek fiyat cekme tamamlandi.",
+            "Future price scan completed.",
             completed=len(result.get("results") or []),
             total=len(result.get("results") or []),
             result={
@@ -98,8 +98,8 @@ def _run_future_scrape_job(
         finish_job(
             job_id,
             "error",
-            "Gelecek fiyat cekme hata ile durdu.",
-            error=result.get("error") or "Bilinmeyen hata",
+            "Future price scan failed.",
+            error=result.get("error") or "Unknown error",
             result={"session_id": result.get("session_id")},
         )
 
@@ -177,7 +177,7 @@ def scrape_future(
     if wait:
         return run_future_scrape(tenant_id, days, start_date, end_date, "api_future")
     job = create_job(tenant_id, None)
-    job = update_job(job["id"], message=f"{days} gunluk gelecek fiyat cekme siraya alindi.") or job
+    job = update_job(job["id"], message=f"A {days}-day future price scan was queued.") or job
     background_tasks.add_task(_run_future_scrape_job, job["id"], tenant_id, days, start_date, end_date)
     return {"ok": True, "queued": True, "job_id": job["id"], "job": job}
 

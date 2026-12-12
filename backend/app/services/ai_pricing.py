@@ -75,11 +75,11 @@ _MONTHS = {
 def ai_price_advice(
     tenant_id: int | None = None,
     date_of_stay: dt.date | None = None,
-    language: str = "tr",
+    language: str = "en",
 ) -> dict[str, Any]:
     tid = tenant_id or settings.default_tenant_id
     stay_date = date_of_stay or dt.date.today()
-    language = "en" if language.lower().startswith("en") else "tr"
+    language = "en"
     cache_key = f"{tid}:{stay_date.isoformat()}:{settings.ollama_model}:{language}"
     cached = _CACHE.get(cache_key)
     if cached and time.time() - cached[0] < _CACHE_TTL_SECONDS:
@@ -141,11 +141,11 @@ def ai_price_advice(
 def cached_or_fast_price_advice(
     tenant_id: int | None = None,
     date_of_stay: dt.date | None = None,
-    language: str = "tr",
+    language: str = "en",
 ) -> dict[str, Any]:
     tid = tenant_id or settings.default_tenant_id
     stay_date = date_of_stay or dt.date.today()
-    language = "en" if language.lower().startswith("en") else "tr"
+    language = "en"
     cache_key = f"{tid}:{stay_date.isoformat()}:{settings.ollama_model}:{language}"
     cached = _CACHE.get(cache_key)
     if cached and time.time() - cached[0] < _CACHE_TTL_SECONDS:
@@ -168,10 +168,10 @@ def explain_price_question(
     tenant_id: int,
     question: str,
     date_of_stay: dt.date | None = None,
-    language: str = "tr",
+    language: str = "en",
     history: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
-    language = "en" if language.lower().startswith("en") else "tr"
+    language = "en"
     clean_history = _clean_history(history)
     resolved_date = _resolve_conversation_date(question, clean_history, date_of_stay)
     context = pricing_context(tenant_id, resolved_date)

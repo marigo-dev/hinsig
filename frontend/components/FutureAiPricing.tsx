@@ -76,7 +76,7 @@ function defaultDate() {
 
 function money(value?: number | null) {
   if (value === null || value === undefined) return "-";
-  return `${Math.round(value).toLocaleString("tr-TR")} TL`;
+  return `${Math.round(value).toLocaleString("en-US")} TL`;
 }
 
 function actionLabel(action: AiAdvice["action"] | undefined, tr: boolean) {

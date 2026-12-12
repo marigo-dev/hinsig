@@ -99,7 +99,7 @@ def run_scrape_once(
             progress_callback(
                 {
                     "status": "running",
-                    "message": "Tarayici hazir, otel fiyatlari okunuyor.",
+                    "message": "Browser ready. Checking hotel prices.",
                     "completed": 0,
                     "total": len(hotels),
                 }
@@ -110,7 +110,7 @@ def run_scrape_once(
                 progress_callback(
                     {
                         "status": "running",
-                        "message": f"{hotel['name']} kontrol ediliyor.",
+                        "message": f"{hotel['name']} is being checked.",
                         "current_hotel": hotel["name"],
                         "completed": index - 1,
                         "total": len(hotels),
@@ -136,7 +136,7 @@ def run_scrape_once(
                 progress_callback(
                     {
                         "status": "running",
-                        "message": f"{hotel['name']} tamamlandi.",
+                        "message": f"{hotel['name']} completed.",
                         "current_hotel": hotel["name"],
                         "completed": index,
                         "total": len(hotels),
@@ -145,7 +145,7 @@ def run_scrape_once(
             time.sleep(2)
 
         if progress_callback:
-            progress_callback({"message": "Sonuclar kaydediliyor."})
+            progress_callback({"message": "Saving results."})
         saved = pipeline.process_scrape_results(cfg, session_id, final, check_date, tid)
         alert_list = alerts.detect(cfg, session_id, final, check_date, tid)
         db.save_alerts(cfg, alert_list)
@@ -216,7 +216,7 @@ def run_future_scrape(
             progress_callback(
                 {
                     "status": "running",
-                    "message": f"{day_count} gunluk gelecek fiyat cekimi basladi.",
+                    "message": f"Started a {day_count}-day future price scan.",
                     "completed": 0,
                     "total": total_steps,
                 }
@@ -230,7 +230,7 @@ def run_future_scrape(
                     progress_callback(
                         {
                             "status": "running",
-                            "message": f"{check_date.isoformat()} - {hotel['name']} kontrol ediliyor.",
+                            "message": f"{check_date.isoformat()} - {hotel['name']} is being checked.",
                             "current_hotel": hotel["name"],
                             "completed": completed,
                             "total": total_steps,
@@ -258,7 +258,7 @@ def run_future_scrape(
                     progress_callback(
                         {
                             "status": "running",
-                            "message": f"{check_date.isoformat()} - {hotel['name']} tamamlandi.",
+                            "message": f"{check_date.isoformat()} - {hotel['name']} completed.",
                             "current_hotel": hotel["name"],
                             "completed": completed,
                             "total": total_steps,
@@ -267,7 +267,7 @@ def run_future_scrape(
                 time.sleep(2)
 
             if progress_callback:
-                progress_callback({"message": f"{check_date.isoformat()} sonuclari kaydediliyor."})
+                progress_callback({"message": f"Saving results for {check_date.isoformat()}."})
             saved = pipeline.process_scrape_results(cfg, session_id, final_for_date, check_date, tid)
             for key in saved_total:
                 saved_total[key] += int(saved.get(key, 0)) if isinstance(saved, dict) else 0

@@ -23,7 +23,7 @@ const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "/api";
 
 function money(value?: number | null) {
   if (!value) return "-";
-  return `${Math.round(value).toLocaleString("tr-TR")} TL`;
+  return `${Math.round(value).toLocaleString("en-US")} TL`;
 }
 
 function labels(locale: Locale) {

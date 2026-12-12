@@ -17,7 +17,7 @@ async def upload_history_forecast_pdf(file: UploadFile, tenant_id: int | None = 
     tid = tenant_id or settings.default_tenant_id
     filename = file.filename or ""
     if not filename.lower().endswith(".pdf"):
-        return {"ok": False, "error": "Lutfen History and Forecast PDF dosyasi yukleyin."}
+        return {"ok": False, "error": "Upload a History and Forecast PDF."}
 
     db = legacy_module("db")
     pickup = legacy_module("pickup")
@@ -45,7 +45,7 @@ async def upload_history_forecast_pdf(file: UploadFile, tenant_id: int | None = 
         if not rows:
             return {
                 "ok": False,
-                "error": "PDF icinden doluluk ve ADR satiri okunamadi.",
+                "error": "No occupancy or ADR rows could be read from the PDF.",
                 "parser": parser,
                 "ai_error": ai_result.get("error") if ai_result else None,
                 "skipped": skipped[:10],

@@ -92,6 +92,10 @@ export type Dashboard = {
     message: string;
     severity: string;
     created_at: string;
+    alert_type: string;
+    hotel_name?: string | null;
+    date_of_stay?: string | null;
+    change_pct?: number | null;
   }>;
   unread_alert_count: number;
   settings?: {

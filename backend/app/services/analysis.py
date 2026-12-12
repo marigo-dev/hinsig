@@ -68,8 +68,8 @@ def _opportunities(trend: list[dict]) -> list[dict]:
                 {
                     "date": row["date"],
                     "type": "increase",
-                    "title": "Artis firsati",
-                    "message": f"Biz piyasa ortalamasinin %{abs(gap_pct)} altindayiz.",
+                    "title": "Opportunity to raise rates",
+                    "message": f"Our rate is {abs(gap_pct)}% below the market average.",
                     "gap_pct": gap_pct,
                 }
             )
@@ -78,8 +78,8 @@ def _opportunities(trend: list[dict]) -> list[dict]:
                 {
                     "date": row["date"],
                     "type": "risk",
-                    "title": "Pahali kalma riski",
-                    "message": f"Biz piyasa ortalamasinin %{gap_pct} uzerindeyiz.",
+                    "title": "Rate above the market",
+                    "message": f"Our rate is {gap_pct}% above the market average.",
                     "gap_pct": gap_pct,
                 }
             )

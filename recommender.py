@@ -29,10 +29,10 @@ class MarketData:
 # ── RECOMMENDATION ENGINE ─────────────────────────────────────
 
 STRATEGY_LABELS = {
-    "last_minute":  "Son Dakika",
-    "standard":     "Standart",
-    "premium":      "Önceden Rezervasyon",
-    "early_bird":   "Erken Rezervasyon",
+    "last_minute":  "Last minute",
+    "standard":     "Standard",
+    "premium":      "Advance booking",
+    "early_bird":   "Early booking",
 }
 
 def recommend(d: MarketData) -> dict:
@@ -50,61 +50,61 @@ def recommend(d: MarketData) -> dict:
     if d.days_to_stay <= 1:
         if d.occupancy_pct >= 75:
             delta += 0.12
-            factors.append(("Son gece + yüksek doluluk", 12))
+            factors.append(("Last minute with high occupancy", 12))
         else:
             delta -= 0.10
-            factors.append(("Son gece — doluluk düşük", -10))
-            warnings.append("Son dakika indirimi gerekebilir")
+            factors.append(("Last minute with low occupancy", -10))
+            warnings.append("A last-minute discount may be needed")
     elif d.days_to_stay <= 3:
         delta += 0.05 if d.occupancy_pct >= 70 else -0.05
-        factors.append((f"Yaklaşan tarih ({d.days_to_stay} gün)",
+        factors.append((f"Upcoming stay ({d.days_to_stay} days away)",
                          5 if d.occupancy_pct >= 70 else -5))
     elif d.days_to_stay >= 30:
         delta -= 0.05
-        factors.append(("Erken rezervasyon teşviki", -5))
+        factors.append(("Early booking incentive", -5))
 
     # ── 2. OCCUPANCY ─────────────────────────────────────────
     if d.occupancy_pct >= 85:
         delta += 0.15
-        factors.append((f"Doluluk %{d.occupancy_pct} — çok yüksek talep", 15))
+        factors.append((f"Occupancy {d.occupancy_pct}%: very high demand", 15))
     elif d.occupancy_pct >= 75:
         delta += 0.08
-        factors.append((f"Doluluk %{d.occupancy_pct} — yüksek talep", 8))
+        factors.append((f"Occupancy {d.occupancy_pct}%: high demand", 8))
     elif d.occupancy_pct >= 60:
         delta += 0.03
-        factors.append((f"Doluluk %{d.occupancy_pct} — normal", 3))
+        factors.append((f"Occupancy {d.occupancy_pct}%: normal demand", 3))
     elif d.occupancy_pct < 40:
         delta -= 0.10
-        factors.append((f"Doluluk %{d.occupancy_pct} — düşük", -10))
-        warnings.append("Düşük doluluk — son dakika kampanyası veya promosyon düşünün")
+        factors.append((f"Occupancy {d.occupancy_pct}%: low demand", -10))
+        warnings.append("Low occupancy: consider a last-minute promotion")
     elif d.occupancy_pct < 55:
         delta -= 0.05
-        factors.append((f"Doluluk %{d.occupancy_pct} — ortanın altı", -5))
+        factors.append((f"Occupancy {d.occupancy_pct}%: below average", -5))
 
     # ── 3. DAY OF WEEK ────────────────────────────────────────
     if d.day_of_week == 4:          # Cuma
         delta += 0.07
-        factors.append(("Cuma — yüksek talep", 7))
+        factors.append(("Friday: high demand", 7))
     elif d.day_of_week == 5:        # Cumartesi
         delta += 0.10
-        factors.append(("Cumartesi — en yüksek talep", 10))
+        factors.append(("Saturday: highest demand", 10))
     elif d.day_of_week == 6:        # Pazar
         delta -= 0.05
-        factors.append(("Pazar — düşük talep", -5))
+        factors.append(("Sunday: low demand", -5))
     elif d.day_of_week == 0:        # Pazartesi
         delta -= 0.03
-        factors.append(("Pazartesi — düşük talep", -3))
+        factors.append(("Monday: low demand", -3))
 
     # ── 4. COMPETITOR SOLD-OUTS ───────────────────────────────
     if d.comp_count > 0:
         sold_ratio = d.sold_out_count / d.comp_count
         if sold_ratio >= 0.5:
             delta += 0.15
-            factors.append((f"Rakiplerin %{int(sold_ratio*100)}'i dolu — agresif artış", 15))
-            warnings.append("🔥 CompSet'in yarısından fazlası dolu — fiyatı önemli ölçüde artırabilirsiniz")
+            factors.append((f"{int(sold_ratio*100)}% of competitors are sold out: stronger increase signal", 15))
+            warnings.append("At least half of the competitors are sold out; consider a rate increase")
         elif sold_ratio >= 0.3:
             delta += 0.08
-            factors.append((f"Rakiplerin %{int(sold_ratio*100)}'i dolu", 8))
+            factors.append((f"{int(sold_ratio*100)}% of competitors are sold out", 8))
 
     # ── 5. MARKET POSITIONING ─────────────────────────────────
     if d.own_price and d.market_avg:
@@ -112,13 +112,13 @@ def recommend(d: MarketData) -> dict:
         if ratio < -0.15:
             delta += 0.07
             warnings.append(
-                f"Piyasa ortalamasının %{abs(ratio)*100:.0f} altındasınız — "
-                "bu fiyat artışını da destekliyor"
+                f"Your rate is {abs(ratio)*100:.0f}% below the market benchmark; "
+                "this supports a rate increase"
             )
         elif ratio > 0.20:
             warnings.append(
-                f"Piyasanın en pahalısısınız (%{ratio*100:.0f} üstü) — "
-                "rezervasyon hızı yavaşlayabilir"
+                f"Your rate is {ratio*100:.0f}% above the market benchmark; "
+                "booking pace may slow"
             )
 
     # ── 6. HESAPLA ────────────────────────────────────────────
@@ -136,8 +136,8 @@ def recommend(d: MarketData) -> dict:
         low_demand_ceiling = max(d.base_price or 0, round(d.own_price / 50) * 50)
         if recommended > low_demand_ceiling:
             recommended = low_demand_ceiling
-            factors.append(("Dusuk son dakika dolulugu - fiyat artisi sinirlandi", 0))
-            warnings.append("Doluluk %55 altinda; mevcut fiyat seviyesini koruyun")
+            factors.append(("Low last-minute occupancy limited the rate increase", 0))
+            warnings.append("Occupancy is below 55%; hold the current rate")
 
     # Avoid abrupt one-step changes even under extreme demand signals.
     if d.own_price:
@@ -146,8 +146,8 @@ def recommend(d: MarketData) -> dict:
         guarded_price = max(step_floor, min(step_ceiling, recommended))
         if guarded_price != recommended:
             recommended = guarded_price
-            factors.append(("Tek adim fiyat degisimi %20 ile sinirlandi", 0))
-            warnings.append("Daha buyuk fiyat degisimlerini kademeli uygulayin")
+            factors.append(("Single-step rate change limited to 20%", 0))
+            warnings.append("Apply larger rate changes gradually")
 
     calibrated, calibration_reason = _calibrated_price(d)
     if calibrated is not None:
@@ -211,37 +211,37 @@ def _calibrated_price(d: MarketData) -> tuple[Optional[float], str]:
 
     if d.days_to_stay == 0 and occupancy < 50:
         target = d.base_price or own * 0.85
-        reason = "Bugun doluluk %50 altinda - taban fiyat"
+        reason = "Same-day occupancy below 50%: use the rate floor"
     elif d.days_to_stay == 0 and occupancy < 70:
         target = own
-        reason = "Bugun doluluk %50-%70 araliginda - fiyat korundu"
+        reason = "Same-day occupancy between 50% and 70%: hold the rate"
     elif d.days_to_stay <= 2 and occupancy >= 90 and sold_ratio >= 0.5:
         target = d.market_avg
-        reason = "Yuksek yakin tarih dolulugu ve kapali rakipler - piyasa seviyesi"
+        reason = "High near-term occupancy and sold-out competitors: use the market benchmark"
     elif d.days_to_stay <= 1 and occupancy >= 75:
         target = own * 1.20
-        reason = "Yuksek son dakika dolulugu - guclu artis"
+        reason = "High last-minute occupancy: raise the rate"
     elif 1 <= d.days_to_stay <= 3 and occupancy < 40:
         target = min(own * 0.95, d.market_avg * 0.90)
-        reason = "Yakin tarih dusuk doluluk - kalite emsalinin altina inildi"
+        reason = "Low near-term occupancy: price below the quality-adjusted benchmark"
     elif 7 <= d.days_to_stay <= 14 and occupancy >= 55 and d.pickup_7d >= 12 and market_ratio >= 1.20:
         target = min(d.market_avg, own * 1.30)
-        reason = "Guclu pickup ve yuksek piyasa - talep beklentisi"
+        reason = "Strong pickup and high market rates signal demand"
     elif d.days_to_stay <= 7 and occupancy >= 75:
         target = own * 1.17
-        reason = "Hedef doluluk bandina ulasildi - fiyat artisi"
+        reason = "Occupancy reached the target band: raise the rate"
     elif d.days_to_stay <= 7 and 45 <= occupancy < 60:
         target = own * (1.03 if d.pickup_7d >= 8 else 1.00)
-        reason = "Doluluk hedefin altinda - pickup kadar sinirli hareket"
+        reason = "Occupancy is below target: limit changes based on pickup"
     elif 8 <= d.days_to_stay <= 14 and occupancy < 40:
         target = own
-        reason = "Erken donem dusuk doluluk - fiyat korundu"
+        reason = "Low early occupancy: hold the rate"
     elif 8 <= d.days_to_stay <= 14 and 45 <= occupancy < 60:
         target = own * 1.05
-        reason = "Orta vadeli doluluk - sinirli artis"
+        reason = "Mid-range occupancy: limited rate increase"
     elif d.days_to_stay >= 21 and occupancy < 30:
         target = own * 0.97
-        reason = "Uzak tarih dusuk doluluk - hafif indirim"
+        reason = "Low occupancy for a distant stay date: small discount"
 
     if target is None:
         return None, ""
@@ -297,7 +297,7 @@ def run_for_date(cfg: dict, own_hotel_id: int,
         result["factors"].insert(
             0,
             (
-                f"Kaliteye gore duzeltilmis piyasa seviyesi "
+                f"Quality-adjusted market benchmark "
                 f"({stats['market_avg']:,.0f} TL -> "
                 f"{stats.get('quality_adjusted_benchmark', stats['quality_adjusted_avg']):,.0f} TL)",
                 0,
@@ -307,7 +307,7 @@ def run_for_date(cfg: dict, own_hotel_id: int,
     # Rakiplerin >50%'si SOLD_OUT ise uyarı ekle
     if total_comp_count > 0 and sold_out_count / total_comp_count > 0.5:
         result["warnings"].append(
-            f"{sold_out_count}/{total_comp_count} rakip kapalı — yüksek talep"
+            f"{sold_out_count}/{total_comp_count} competitors are sold out: high demand"
         )
 
     return result

@@ -6,7 +6,7 @@ import { getLocale } from "../../lib/i18n-server";
 
 function money(value?: number | null) {
   if (!value) return "-";
-  return `${Math.round(value).toLocaleString("tr-TR")} TL`;
+  return `${Math.round(value).toLocaleString("en-US")} TL`;
 }
 
 function priceLabel(entry?: { price?: number | null; avail?: string }) {

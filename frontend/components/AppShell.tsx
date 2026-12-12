@@ -11,7 +11,6 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LanguageToggle } from "./LanguageToggle";
 import { copy, type Locale } from "../lib/i18n";
 
 export function AppShell({ children, locale }: { children: React.ReactNode; locale: Locale }) {
@@ -66,10 +65,6 @@ export function AppShell({ children, locale }: { children: React.ReactNode; loca
               <div className="brand-subtitle">Revenue Intelligence</div>
             </div>
           </div>
-          <LanguageToggle locale={locale} />
-        </div>
-        <div className="desktop-language">
-          <LanguageToggle locale={locale} />
         </div>
         {children}
       </main>

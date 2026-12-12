@@ -17,7 +17,7 @@ teams ask follow-up questions without automatically publishing rates.
 - Hinsig AI pricing recommendations with confidence, risks, and next actions
 - Date-aware conversational analysis with hotel-level verified price facts
 - Printable revenue reports with PDF and Excel exports
-- English and Turkish interfaces
+- English interface
 - Responsive desktop, tablet, and mobile experience
 - Multi-tenant SaaS foundations, roles, audit logs, imports, and job tracking
 
