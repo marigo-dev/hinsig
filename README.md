@@ -46,6 +46,17 @@ legacy/     Migration notes and compatibility context
 *.py        Existing scraper, analytics, pipeline, and recommendation modules
 ```
 
+### Windows Launchers
+
+| File | Purpose |
+| --- | --- |
+| `backend/run.bat` | Starts the web API on port 8001. |
+| `run.bat` | Opens the legacy Tkinter desktop application. |
+| `build.bat` | Packages the legacy desktop application with PyInstaller. |
+
+Start the web frontend with `npm run dev` from `frontend/`. See the
+[legacy desktop guide](legacy/README.md) for the desktop version.
+
 The frontend proxies browser requests through `/api`, allowing the application
 to run behind a single public origin. The backend uses PostgreSQL for hotel,
 price, occupancy, recommendation, import, user, and audit data.

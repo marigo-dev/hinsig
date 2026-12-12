@@ -1,5 +1,6 @@
 @echo off
 setlocal
+cd /d "%~dp0"
 set "PYTHON=python"
 
 where python >nul 2>&1
