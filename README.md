@@ -21,6 +21,22 @@ teams ask follow-up questions without automatically publishing rates.
 - Responsive desktop, tablet, and mobile experience
 - Multi-tenant SaaS foundations, roles, audit logs, imports, and job tracking
 
+## Screenshots
+
+These screenshots show the English interface with sample hotel data.
+
+### Dashboard
+
+![Dashboard showing daily rates, occupancy, ADR, and competitor prices](docs/screenshots/dashboard.jpg)
+
+### Prices
+
+![Nightly competitor price matrix with a sold-out hotel](docs/screenshots/prices.jpg)
+
+### AI Insights
+
+![AI pricing recommendation with confidence and supporting market signals](docs/screenshots/ai-insights.jpg)
+
 ## Architecture
 
 ```text
