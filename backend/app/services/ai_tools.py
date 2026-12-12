@@ -29,14 +29,14 @@ def pricing_context(tenant_id: int | None = None, date_of_stay: dt.date | None =
     trend = analytics.price_trend(cfg, own_id, 14, tid)
     volatility = analytics.volatility_report(cfg, own_id, 60, tid)
 
-    target_occ = int(app_settings.get("target_occupancy_pct") or 65)
     actual_occ = occupancy.get("occupancy_pct")
+    effective_occ = float(actual_occ) if actual_occ is not None else 50.0
     base_price = float(app_settings.get("base_price") or 0) or None
     rule_recommendation = recommender.run_for_date(
         cfg,
         own_id,
         stay_date,
-        occupancy_pct=float(actual_occ) if actual_occ is not None else 50.0,
+        occupancy_pct=effective_occ,
         base_price=base_price,
         pickup_1d=int(occupancy.get("pickup_1d") or 0),
         pickup_7d=int(occupancy.get("pickup_7d") or 0),
@@ -58,8 +58,8 @@ def pricing_context(tenant_id: int | None = None, date_of_stay: dt.date | None =
             "market_snapshot": stats,
             "occupancy_snapshot": occupancy,
             "occupancy_basis": {
-                "source": "pms_actual" if actual_occ is not None else "target_fallback",
-                "effective_occupancy_pct": float(actual_occ) if actual_occ is not None else 50.0,
+                "source": "pms_actual" if actual_occ is not None else "default_assumption",
+                "effective_occupancy_pct": effective_occ,
                 "actual_occupancy_available": actual_occ is not None,
             },
             "rule_recommendation": rule_recommendation,

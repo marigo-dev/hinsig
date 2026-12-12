@@ -236,13 +236,12 @@ def explain_price_question(
         used_signals = _list_of_strings(parsed.get("used_signals"))
         occupancy = tool_results.get("occupancy_snapshot") or {}
         if occupancy.get("occupancy_pct") is None:
-            prefix = (
-                "PMS occupancy and ADR are unavailable; this assessment uses target occupancy "
+            notice = (
+                "PMS occupancy and ADR are unavailable. Pricing uses a 50% occupancy assumption. "
                 if language == "en"
-                else "PMS doluluk ve ADR verisi bulunmuyor; değerlendirme gerçek doluluğa değil hedef doluluk "
+                else "PMS doluluk ve ADR verisi bulunmuyor. Fiyatlandırma %50 doluluk varsayımı kullanıyor. "
             )
-            suffix = "as an assumption. " if language == "en" else "varsayımına dayanıyor. "
-            answer = f"{prefix}{suffix}{answer}"
+            answer = f"{notice}{answer}"
             used_signals = [
                 signal
                 for signal in used_signals
@@ -626,13 +625,13 @@ def _normalize_advice(advice: dict[str, Any], context: dict[str, Any], language:
         if language == "en":
             summary = (
                 "PMS occupancy and ADR are unavailable. The recommendation uses competitor prices, "
-                "market position, day of week and target occupancy as an assumption."
+                "market position, day of week and a 50% occupancy assumption."
             )
             risks = ["Confidence is limited without actual occupancy and ADR.", *risks][:6]
         else:
             summary = (
                 "PMS doluluk ve ADR verisi bulunmuyor. Öneri; rakip fiyatları, piyasa konumu, "
-                "haftanın günü ve hedef doluluk varsayımıyla oluşturuldu."
+                "haftanın günü ve %50 doluluk varsayımıyla oluşturuldu."
             )
             risks = ["Gerçek doluluk ve ADR olmadan fiyat tavsiyesinin güveni sınırlıdır.", *risks][:6]
     return {

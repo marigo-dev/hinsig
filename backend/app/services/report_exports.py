@@ -41,7 +41,7 @@ def build_report_data(tenant_id: int, days: int, report_type: str = "executive")
     settings = get_app_settings(tenant_id)
     occupancy = occupancy_summary(tenant_id, period)
     analysis = analysis_summary(tenant_id, period)
-    ai_result = cached_or_fast_price_advice(tenant_id)
+    ai_result = cached_or_fast_price_advice(tenant_id, language="en")
     advice = ai_result.get("advice") or {}
 
     occupancy_by_date = {str(row.get("check_date")): row for row in occupancy.get("rows", [])}

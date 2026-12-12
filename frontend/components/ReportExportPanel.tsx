@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { Locale } from "../lib/i18n";
 
-const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "/api";
 type ReportType = "executive" | "occupancy" | "market" | "ai_action";
 
 const REPORT_OPTIONS: Array<{ value: ReportType; en: string; tr: string; enCopy: string; trCopy: string }> = [
@@ -64,7 +63,7 @@ export function ReportExportPanel({
   }
 
   function exportUrl(format: "pdf" | "xlsx") {
-    return `${API_BASE}/reports/export?format=${format}&days=${days}&report_type=${reportType}`;
+    return `/api/reports/export?format=${format}&days=${days}&report_type=${reportType}`;
   }
 
   return (

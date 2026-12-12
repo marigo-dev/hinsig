@@ -38,57 +38,86 @@ Hinsig AI runs locally through Ollama. The underlying model is intentionally
 hidden from the product interface so users interact with one consistent
 assistant.
 
-## Local Development
+## Clean Setup on Windows
 
 ### Prerequisites
 
-- Python 3.11 or newer
-- Node.js 20 or newer
-- PostgreSQL
-- Ollama with the configured local model
+- Git and PowerShell
+- Python 3.11 or newer with the Windows Python launcher and Tcl/Tk support
+- Node.js 20 or newer with npm
+- PostgreSQL running locally, with `createdb` and `psql` available in PowerShell
+- Google Chrome and internet access for competitor scans and the initial ChromeDriver download
+- Ollama for model-generated recommendations and explanations
 
-Create the PostgreSQL database and update `backend/.env` with the correct
-connection values before starting the API. Prepare the default AI model with:
+### 1. Clone the repository and initialize PostgreSQL
 
 ```powershell
-ollama pull qwen3:4b
+git clone https://github.com/marigo-dev/hinsig.git
+Set-Location hinsig
+createdb -h localhost -p 5432 -U postgres trivago_bot
+psql -h localhost -p 5432 -U postgres -d trivago_bot -v ON_ERROR_STOP=1 -f schema.sql
 ```
 
-### Backend
+If PowerShell cannot find the PostgreSQL tools, add the PostgreSQL installation's
+`bin` directory to your PATH or run the tools by their full paths. Use the
+password you set for the PostgreSQL user during installation. The schema creates
+the base tables and the default hotel workspace. The API creates the additional
+SaaS tables on startup.
+
+### 2. Configure and start the backend
+
+From the repository root, open the first PowerShell window:
 
 ```powershell
-cd backend
+Set-Location backend
 py -m venv .venv
-.\.venv\Scripts\Activate.ps1
 Copy-Item .env.example .env
-python -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
+
+Set `DB_PASSWORD` in `backend/.env` to your PostgreSQL password. If you used
+different connection settings, update `DB_HOST`, `DB_PORT`, `DB_NAME`, and
+`DB_USER` to match. Keep `ALLOW_DEMO_AUTH_BYPASS=false` for sign-in.
+
+Start Ollama and run `ollama pull qwen3:4b` to download the default model.
+The API can run without Ollama. Pricing uses its fallback path when the model
+is unavailable and enough pricing data exists.
+
+Start the backend from the `backend` directory and leave it running:
+
+```powershell
 .\run.bat
 ```
 
-`run.bat` automatically uses `backend/.venv` when it exists. Otherwise, it
-falls back to the system `python` or Windows `py` launcher.
+Check [API health](http://127.0.0.1:8001/health) for a healthy database connection.
+The [API documentation](http://127.0.0.1:8001/docs) is also available locally.
 
-The API and OpenAPI documentation are available at:
+### 3. Start the frontend and sign in
 
-```text
-http://127.0.0.1:8001
-http://127.0.0.1:8001/docs
-```
-
-### Frontend
+Open a second PowerShell window at the repository root:
 
 ```powershell
-cd frontend
+Set-Location frontend
 Copy-Item .env.example .env.local
 npm ci
 npm run dev
 ```
 
-Open the application at:
+Open the [sign-in page](http://127.0.0.1:3001/login) and use the prefilled local
+development account. Continue using `127.0.0.1` for the frontend so the browser
+uses the same session cookie. Keep this setup local because the development
+account uses a built-in password.
 
-```text
-http://127.0.0.1:3001
-```
+### 4. Set up your hotel and verify the workflow
+
+1. In **Settings**, review the hotel, capacity, currency, base rate, and occupancy target.
+2. In **Hotels**, select the competitors to track and save the selection. Use **Admin > Hotel Mappings** to complete any missing Trivago mappings.
+3. In **Prices**, run a scan for a short date range. Upload a PMS report from the **Dashboard** to populate occupancy and ADR.
+4. In **Reports**, select a report type and download both a PDF and an Excel file while signed in.
+
+A clean installation starts without historical prices, PMS records, or custom
+hotel mappings. To move an existing installation, restore an authorized
+PostgreSQL backup into the target database in place of initializing an empty one.
 
 ## AI Recommendation Inputs
 
@@ -98,7 +127,7 @@ Hinsig AI evaluates a structured snapshot containing:
 - Competitor prices and availability for the requested stay date
 - Market minimum, maximum, and average
 - Actual PMS occupancy and ADR when available
-- Target occupancy when actual data is missing
+- The configured occupancy target and a 50% pricing assumption when actual occupancy is unavailable
 - Booking window and day-of-week effects
 - Historical market trends and competitor volatility
 - Hotel base-price and operational settings
